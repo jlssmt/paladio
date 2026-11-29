@@ -1009,9 +1009,13 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
 
       {/* Main Workspace Body */}
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
-        {/* Tab 1: Plan (Full-bleed 3-panel map workspace) */}
+        {/* Tab 1: Plan (Full-bleed 3-panel map workspace).
+            Kept mounted for the slide transition, so it must be inert while hidden:
+            descendants re-enable pointer events and would otherwise swallow clicks
+            (and focus) on whichever tab is actually visible underneath. */}
         <div
           className="paladio-drawer-panel"
+          inert={activeTab !== 'plan' ? true : undefined}
           style={{
             position: 'absolute',
             inset: 0,
