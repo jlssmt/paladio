@@ -4116,7 +4116,7 @@
     "balanced": "AUSGEWOGEN",
     "base_camp": "Basislager: {name}",
     "budget_eur_amount": "{amount} € Budget",
-    "budget_usd_amount": "${amount} Budget",
+    "budget_amount": "{amount} Budget",
     "close_travel_stats": "Reisestatistiken schließen",
     "close_trip_preview": "Reisevorschau schließen",
     "col_days": "Tage",

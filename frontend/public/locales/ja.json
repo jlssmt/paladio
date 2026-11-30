@@ -4109,7 +4109,7 @@
     "balanced": "バランス",
     "base_camp": "滞在拠点: {name}",
     "budget_eur_amount": "予算 €{amount}",
-    "budget_usd_amount": "予算 ${amount}",
+    "budget_amount": "予算 {amount}",
     "close_travel_stats": "旅行統計を閉じる",
     "close_trip_preview": "旅行プレビューを閉じる",
     "col_days": "日数",

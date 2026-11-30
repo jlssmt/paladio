@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import uuid
@@ -12,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import TripAccessLevel, assert_trip_access
 from app.db.models import TripExpenseModel, TripParticipantModel, UserModel
-from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.domain.schemas.itinerary_document import ItineraryDocument, read_trip_budget
+from app.engine.currency import convert_currency
 from app.wallet.service import get_ticket_model
 
 logger = logging.getLogger(__name__)
@@ -500,45 +502,52 @@ class ExpenseService:
         trip = await assert_trip_access(user, trip_id, TripAccessLevel.VIEWER, session)
         expenses = await cls.list_expenses(trip_id, user, session)
 
-        # Categorize expenses
-        breakdown_by_category: dict[str, float] = {}
-        for e in expenses:
-            cat = e.category or "other"
-            breakdown_by_category[cat] = breakdown_by_category.get(cat, 0.0) + float(
-                e.amount
-            )
-
         # Include itinerary attraction/activity costs
         raw_itin = trip.itinerary_data or {}
         doc, _ = ItineraryDocument.from_dict(raw_itin)
+        budget, budget_currency = read_trip_budget(
+            doc.travel_constraints, doc.model_extra
+        )
         itinerary_poi_cost = 0.0
         for day in doc.days:
             for s in day.itinerary.path:
-                cost = s.poi.get("price") or s.poi.get("cost") or 0.0
+                cost = s.poi.get("cost_eur")
+                if cost is None:
+                    cost = s.poi.get("price") or s.poi.get("cost") or 0.0
                 try:
                     itinerary_poi_cost += float(cost)
                 except (ValueError, TypeError):
                     pass
 
-        if itinerary_poi_cost > 0:
-            breakdown_by_category["attractions"] = (
-                breakdown_by_category.get("attractions", 0.0) + itinerary_poi_cost
+        def convert_breakdown() -> tuple[dict[str, float], float]:
+            breakdown: dict[str, float] = {}
+            for expense in expenses:
+                category = expense.category or "other"
+                amount = convert_currency(
+                    float(expense.amount), expense.currency or "EUR", target_currency
+                )
+                breakdown[category] = breakdown.get(category, 0.0) + amount
+            if itinerary_poi_cost > 0:
+                breakdown["attractions"] = breakdown.get(
+                    "attractions", 0.0
+                ) + convert_currency(itinerary_poi_cost, "EUR", target_currency)
+            budget_limit = (
+                convert_currency(budget, budget_currency, target_currency)
+                if budget
+                else 0.0
             )
+            return breakdown, budget_limit
 
+        breakdown_by_category, budget_limit = await asyncio.to_thread(convert_breakdown)
         total_spent = sum(breakdown_by_category.values())
-        budget_usd = (
-            doc.travel_constraints.get("budget_usd", 0.0)
-            if doc.travel_constraints
-            else 0.0
-        )
 
         return {
             "trip_id": trip_id,
             "target_currency": target_currency,
-            "budget_limit": float(budget_usd),
+            "budget_limit": budget_limit,
             "total_spent": round(total_spent, 2),
-            "remaining": round(max(0.0, float(budget_usd) - total_spent), 2)
-            if budget_usd
+            "remaining": round(max(0.0, budget_limit - total_spent), 2)
+            if budget
             else None,
             "categories": {k: round(v, 2) for k, v in breakdown_by_category.items()},
         }

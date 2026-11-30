@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import uuid
@@ -191,8 +192,10 @@ class TripService:
                 )
 
         # Validate
-        warnings = ItineraryValidator.validate_itinerary(
-            doc, destination_city=trip.destination
+        warnings = await asyncio.to_thread(
+            ItineraryValidator.validate_itinerary,
+            doc,
+            destination_city=trip.destination,
         )
         changeset.warnings.extend(warnings)
 

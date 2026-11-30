@@ -164,6 +164,8 @@ class SwarmSessionAdapter(ISwarmSession):
 
         if "budget_usd" in data:
             manual_constraints["budget_usd"] = data["budget_usd"]
+        if data.get("currency"):
+            manual_constraints["currency"] = data["currency"]
         if "meals" in data:
             manual_constraints["meals"] = data["meals"]
         if "nodes" in data:

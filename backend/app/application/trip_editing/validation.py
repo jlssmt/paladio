@@ -4,7 +4,8 @@ import logging
 from typing import Any, Optional
 
 from app.application.trip_editing.schemas import ChangeWarning, QualityDelta
-from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.domain.schemas.itinerary_document import ItineraryDocument, read_trip_budget
+from app.engine.currency import convert_currency
 from app.quality.itinerary_metrics import evaluate_itinerary_quality
 from app.utils.opening_hours_parser import (
     parse_osm_opening_hours,
@@ -46,9 +47,9 @@ class ItineraryValidator:
         warnings: list[ChangeWarning] = []
 
         total_cost = 0.0
-        budget_usd = None
-        if doc.travel_constraints:
-            budget_usd = doc.travel_constraints.get("budget_usd")
+        budget, budget_currency = read_trip_budget(
+            doc.travel_constraints, doc.model_extra
+        )
 
         # 1. Day-level and Stop-level validation
         for day_plan in doc.days:
@@ -62,7 +63,9 @@ class ItineraryValidator:
             for stop in path:
                 # Accumulate costs
                 poi = stop.poi or {}
-                cost = poi.get("price") or poi.get("cost") or 0.0
+                cost = poi.get("cost_eur")
+                if cost is None:
+                    cost = poi.get("price") or poi.get("cost") or 0.0
                 try:
                     total_cost += float(cost)
                 except (ValueError, TypeError):
@@ -175,13 +178,14 @@ class ItineraryValidator:
                         )
 
         # 2. Check Budget Overrun
-        if budget_usd is not None and float(budget_usd) > 0:
-            if total_cost > float(budget_usd):
+        if budget is not None and budget > 0 and total_cost > 0:
+            budget_eur = convert_currency(budget, budget_currency, "EUR")
+            if total_cost > budget_eur:
                 warnings.append(
                     ChangeWarning(
                         code="BUDGET_OVERRUN",
                         severity="warning",
-                        message=f"Total estimated cost (${total_cost:.2f}) exceeds budget (${float(budget_usd):.2f}).",
+                        message=f"Total estimated cost ({total_cost:.2f} EUR) exceeds budget ({budget_eur:.2f} EUR).",
                     )
                 )
 

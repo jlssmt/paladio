@@ -4109,7 +4109,7 @@
     "balanced": "متوازن",
     "base_camp": "المقر الأساسي: {name}",
     "budget_eur_amount": "ميزانية €{amount}",
-    "budget_usd_amount": "ميزانية ${amount}",
+    "budget_amount": "ميزانية {amount}",
     "close_travel_stats": "إغلاق إحصائيات السفر",
     "close_trip_preview": "إغلاق معاينة الرحلة",
     "col_days": "الأيام",

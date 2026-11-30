@@ -4109,7 +4109,7 @@
     "balanced": "균형",
     "base_camp": "베이스캠프: {name}",
     "budget_eur_amount": "€{amount} 예산",
-    "budget_usd_amount": "${amount} 예산",
+    "budget_amount": "{amount} 예산",
     "close_travel_stats": "여행 통계 닫기",
     "close_trip_preview": "여행 미리보기 닫기",
     "col_days": "일수",

@@ -59,6 +59,7 @@ async def test_swarm_session_unanchored_trip_propagation():
         "origin_city": "Madrid",
         "destination_city": "Paris",
         "budget_usd": 2000.0,
+        "currency": "EUR",
         "meals": [
             {"meal_type": "LUNCH", "start_time": "12:00", "end_time": "14:30"},
             {"meal_type": "DINNER", "start_time": "19:30", "end_time": "22:00"},
@@ -77,6 +78,7 @@ async def test_swarm_session_unanchored_trip_propagation():
     assert captured_input["manual_constraints"]["origin_city"] == "Madrid"
     assert captured_input["manual_constraints"]["destination_city"] == "Paris"
     assert captured_input["manual_constraints"]["budget_usd"] == 2000.0
+    assert captured_input["manual_constraints"]["currency"] == "EUR"
     assert len(captured_input["manual_constraints"]["meals"]) == 2
 
 

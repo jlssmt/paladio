@@ -13,6 +13,7 @@ import type { Trip } from '@/hooks/useTrips';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { FlagIcon } from '@/components/trip-workspace/costs/FlagIcon';
 import { resolveDestinationCurrency } from '@/utils/currencyResolver';
+import { extractTripBudget } from '@/utils/tripParser';
 import { resolveApiMediaUrl } from '@/utils/api';
 
 function HotelIcon({ size = 14 }: { size?: number }) {
@@ -744,7 +745,6 @@ export default function VaultMap({ trips, focusCoords }: VaultMapProps) {
       summary?: unknown;
       travel_constraints?: {
         prompt?: string;
-        budget_usd?: number;
         origin_city?: string;
         travel_tastes?: string[];
         booking_anchors?: {
@@ -793,8 +793,13 @@ export default function VaultMap({ trips, focusCoords }: VaultMapProps) {
     const intlLocale = locale === 'en' ? 'en-US' : locale;
     const constraints = itin?.travel_constraints;
     let budgetText: string | null = null;
-    if (typeof constraints?.budget_usd === 'number' && constraints.budget_usd > 0) {
-      budgetText = t('vault.budget_usd_amount', { amount: Math.round(constraints.budget_usd).toLocaleString(intlLocale) });
+    const targetBudget = extractTripBudget(itin);
+    if (targetBudget && targetBudget.amount > 0) {
+      budgetText = t('vault.budget_amount', {
+        amount: targetBudget.amount.toLocaleString(intlLocale, {
+          style: 'currency', currency: targetBudget.currency, maximumFractionDigits: 0,
+        }),
+      });
     } else if (typeof itin?.total_trip_cost === 'number' && itin.total_trip_cost > 0) {
       budgetText = t('vault.budget_eur_amount', { amount: Math.round(itin.total_trip_cost).toLocaleString(intlLocale) });
     }
