@@ -196,18 +196,37 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '1.5rem',
-        padding: '0 0.5rem 3rem 0.5rem',
-        maxWidth: '1280px',
+        gap: '1.75rem',
+        padding: '2rem',
+        maxWidth: '1440px',
         margin: '0 auto',
-        width: '100%',
+        minHeight: '100%',
+        position: 'relative',
       }}
     >
-      {/* Header Banner */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <p className="font-mono text-xs" style={{ margin: 0, color: 'var(--color-text-primary, #1A2B32)', fontWeight: 700 }}>
-          {t('wallet.header_subtitle')}
-        </p>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          gap: '1rem',
+          paddingBottom: '1.25rem',
+          borderBottom: '1px solid var(--color-border-subtle, rgba(0,0,0,0.08))',
+        }}
+      >
+        <h2
+          className="font-display"
+          style={{
+            margin: 0,
+            fontSize: '1.45rem',
+            color: 'var(--color-text-primary, #181614)',
+            fontWeight: 600,
+            textTransform: 'uppercase',
+          }}
+        >
+          {t('workspace.tabs.wallet')}
+        </h2>
       </div>
 
       {/* Summary Bar */}

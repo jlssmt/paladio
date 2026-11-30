@@ -38,14 +38,12 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   const { t } = useTranslation();
   const { updateTrip, reoptimizeTrip } = useTrips();
   const searchParams = useSearchParams();
-  const initialSidebarTab = useMemo<MainTabType>(() => {
-    const tab = searchParams?.get('tab');
-    if (tab === 'saved' || tab === 'collections') return 'saved';
-    if (tab === 'agent') return 'agent';
-    return 'route';
-  }, [searchParams]);
-
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('plan');
+  // The existing `tab` parameter deep-links into the Plan sidebar.
+  const requestedTab = searchParams?.get('workspaceTab');
+  const activeTab: WorkspaceTab =
+    requestedTab === 'wallet' || requestedTab === 'costs' || requestedTab === 'photos' || requestedTab === 'config'
+      ? requestedTab
+      : 'plan';
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [isEditMode, setIsEditMode] = useState(false);
   const [isReoptimizing, setIsReoptimizing] = useState(false);
@@ -54,7 +52,12 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   const [focusedPlace, setFocusedPlace] = useState<(PlaceItem & { timestamp?: number }) | null>(null);
   const [transitMode, setTransitMode] = useState<'simple' | 'detailed'>('simple');
   const [categoryPois, setCategoryPois] = useState<CategoryPoiItem[]>([]);
-  const [sidebarTab, setSidebarTab] = useState<MainTabType>(initialSidebarTab);
+  const [sidebarTab, setSidebarTab] = useState<MainTabType>(() => {
+    const tab = searchParams?.get('tab');
+    if (tab === 'saved' || tab === 'collections') return 'saved';
+    if (tab === 'agent') return 'agent';
+    return 'route';
+  });
   const [inspectedPoiId, setInspectedPoiId] = useState<string | null>(null);
   const [inspectedPoiFallback, setInspectedPoiFallback] = useState<Partial<PoiDetail> | null>(null);
   const [renderedPoi, setRenderedPoi] = useState<{ id: string; fallback: Partial<PoiDetail> | null } | null>(null);
@@ -164,14 +167,21 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   }, []);
 
   const handleTabChange = useCallback((tab: WorkspaceTab) => {
-    setActiveTab(tab);
-    if (tab !== 'plan') {
-      setActiveTransitLine(null);
-      if (typeof window !== 'undefined') {
+    React.startTransition(() => {
+      const url = new URL(window.location.href);
+      const nextTab = tab === 'plan' ? null : tab;
+      if (url.searchParams.get('workspaceTab') !== nextTab) {
+        if (nextTab) url.searchParams.set('workspaceTab', nextTab);
+        else url.searchParams.delete('workspaceTab');
+        window.history.replaceState(null, '', url);
+      }
+
+      if (tab !== 'plan') {
+        setActiveTransitLine(null);
         window.dispatchEvent(new CustomEvent('paladio:clear-directions-route'));
         window.dispatchEvent(new CustomEvent('paladio:clear-transit-line'));
       }
-    }
+    });
   }, []);
 
   // Local reactive itinerary data
@@ -1235,9 +1245,9 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
           )}
         </div>
 
-        {/* Tab 2: Wallet */}
+        {/* Tab 2: Keep the full Wallet scroll surface above the mounted Plan panel. */}
         {activeTab === 'wallet' && (
-          <div key="wallet" className="animate-tab-pane" style={{ height: '100%', overflowY: 'auto' }}>
+          <div key="wallet" className="animate-tab-pane" style={{ position: 'relative', zIndex: 1, height: '100%', overflowY: 'auto' }}>
             <TripWalletView tripId={trip.id || ''} itinerary={itinerary} />
           </div>
         )}
