@@ -4109,7 +4109,7 @@
     "balanced": "BALANCED",
     "base_camp": "Base Camp: {name}",
     "budget_eur_amount": "€{amount} Budget",
-    "budget_usd_amount": "${amount} Budget",
+    "budget_amount": "{amount} Budget",
     "close_travel_stats": "Close travel statistics",
     "close_trip_preview": "Close trip preview",
     "col_days": "Days",

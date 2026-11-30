@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from app.domain.entities.poi import Poi, PoiLocation
 from app.domain.interfaces.poi_repository import IPoiRepository
+from app.domain.schemas.itinerary_document import read_trip_budget
 from app.engine.budget import (
     allocate_trip_budget,
     convert_currency,
@@ -17,6 +18,8 @@ from app.engine.meals import select_daily_meal_candidates
 from app.engine.pipeline import run_itinerary_v2_pipeline
 from app.engine.selection import SelectedPoi, SelectionReasonCode
 from app.engine.solver import solve_day_v2
+from app.engine.trip_frame import build_trip_frame
+from app.infrastructure.engine.struct_mapper import build_optimization_config
 from app.schemas.itinerary import PacePreference, TravelConstraints
 
 
@@ -46,6 +49,32 @@ def _make_candidate(
         category_id=5 if is_meal else 0,
     )
     return _poi_to_candidate(p, taste_score=85.0, is_mandatory=is_mandatory)
+
+
+@pytest.mark.parametrize(
+    ("currency", "expected_eur"), [("EUR", 2000.0), ("GBP", 2500.0), (None, 1800.0)]
+)
+def test_trip_budget_currency_used_by_planning(monkeypatch, currency, expected_eur):
+    from app.engine import currency as fx
+
+    monkeypatch.setattr(fx, "_RATES_CACHE", {})
+    fx.set_cached_rates("USD", {"EUR": 0.9, "GBP": 0.72})
+    constraints = TravelConstraints(
+        destination_city="Paris", budget_usd=2000.0, currency=currency, days=1
+    )
+    assert read_trip_budget(constraints.model_dump(), None) == (
+        2000.0,
+        currency or "USD",
+    )
+    frame = build_trip_frame(constraints, city_center=(48.86, 2.35), fx_rate=0.9)
+    assert frame.total_budget_eur == expected_eur
+    assert frame.days[0].daily_budget_eur == expected_eur
+
+    days = [AssignedDay(day_index=0, weekday=0, pois=[])]
+    allocated = allocate_trip_budget(days, total_budget_eur=frame.total_budget_eur)
+    assert allocated[0].daily_budget_eur == expected_eur
+    config = build_optimization_config(constraints, 540, 1260, 0, 0, exchange_rate=0.9)
+    assert config.max_budget == expected_eur
 
 
 def test_currency_conversion_and_budget_allocation():

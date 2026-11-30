@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from app.domain.schemas.itinerary_document import read_trip_budget
+
 
 def _as_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
@@ -105,21 +107,6 @@ def _extract_hotel_state(itin: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         "check_out_time": _clean_str(hotel_obj.get("check_out_time")),
     }
     return name, normalized
-
-
-def _extract_budget(itin: dict[str, Any]) -> tuple[float | None, str]:
-    tc = _as_dict(itin.get("travel_constraints"))
-    raw_val = tc.get("budget_usd")
-    if raw_val is None:
-        raw_val = itin.get("budget")
-    budget_val: float | None = None
-    if raw_val is not None and raw_val != "":
-        try:
-            budget_val = float(raw_val)
-        except (TypeError, ValueError):
-            budget_val = None
-    currency = _clean_str(tc.get("currency") or itin.get("currency") or "EUR").upper()
-    return budget_val, currency
 
 
 def _extract_photo_key(val: Any) -> str:
@@ -423,8 +410,12 @@ def compute_revision_changes(
             )
 
     # 6. Budget & Currency
-    b_budget, b_curr = _extract_budget(b_itin)
-    a_budget, a_curr = _extract_budget(a_itin)
+    b_budget, b_curr = read_trip_budget(
+        _as_dict(b_itin.get("travel_constraints")), b_itin
+    )
+    a_budget, a_curr = read_trip_budget(
+        _as_dict(a_itin.get("travel_constraints")), a_itin
+    )
     if b_budget != a_budget or b_curr != a_curr:
         if b_budget is not None and a_budget is not None:
             changes.append(

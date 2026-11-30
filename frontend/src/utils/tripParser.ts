@@ -1,3 +1,24 @@
+export function extractTripBudget(itineraryData: unknown) {
+  const itinerary = itineraryData as {
+    budget?: number | string;
+    currency?: string;
+    travel_constraints?: { budget_usd?: number | string; budget?: number | string; currency?: string };
+  } | null | undefined;
+  const constraints = itinerary?.travel_constraints;
+  const rawAmount = constraints?.budget_usd ?? constraints?.budget ?? itinerary?.budget;
+  const amount = typeof rawAmount === 'string' && rawAmount.trim() ? Number(rawAmount) : rawAmount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+
+  // The original USD field also stores native amounts when a trip currency is present.
+  const currency = [constraints?.currency, itinerary?.currency].find(
+    (code) => typeof code === 'string' && /^[a-z]{3}$/i.test(code.trim()),
+  );
+  return {
+    amount,
+    currency: currency?.trim().toUpperCase() ?? (constraints?.budget_usd != null ? 'USD' : 'EUR'),
+  };
+}
+
 export function extractDestination(itineraryData: any): string {
   if (!itineraryData) return "Unknown Destination";
 

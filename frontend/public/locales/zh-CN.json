@@ -4109,7 +4109,7 @@
     "balanced": "均衡",
     "base_camp": "大本营：{name}",
     "budget_eur_amount": "预算 €{amount}",
-    "budget_usd_amount": "预算 ${amount}",
+    "budget_amount": "预算 {amount}",
     "close_travel_stats": "关闭旅行统计",
     "close_trip_preview": "关闭行程预览",
     "col_days": "天数",
