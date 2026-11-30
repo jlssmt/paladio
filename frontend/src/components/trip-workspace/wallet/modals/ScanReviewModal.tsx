@@ -83,7 +83,6 @@ function ScanReviewDialog({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [pendingUploadId, setPendingUploadId] = useState(uploadId);
 
   const toggleSelect = (index: number) => {
     setSelectedIndices((prev) => {
@@ -123,16 +122,13 @@ function ScanReviewDialog({
     setIsSubmitting(true);
     setErrorMsg(null);
     const saved = new Set<number>();
-    let nextUploadId = pendingUploadId;
     try {
       for (const index of toConfirm) {
-        await onConfirmDraft(editedDrafts[index], nextUploadId);
+        await onConfirmDraft(editedDrafts[index], uploadId);
         saved.add(index);
-        nextUploadId = undefined;
       }
       onClose();
     } catch (err: unknown) {
-      setPendingUploadId(nextUploadId);
       const remainingIndices = editedDrafts.map((_, index) => index).filter((index) => !saved.has(index));
       setEditedDrafts(remainingIndices.map((index) => editedDrafts[index]));
       setSelectedIndices(new Set(remainingIndices.flatMap((index, nextIndex) =>

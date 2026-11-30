@@ -51,7 +51,7 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
         headers: cors,
         json: {
           ...ticket,
-          id: ticket.upload_id ? 'outbound' : 'return',
+          id: ticket.title === draft.title ? 'outbound' : 'return',
           trip_id: 'wallet-test',
           attachments: ticket.upload_id ? [original] : [],
         },
@@ -80,11 +80,9 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
       end_time: draft.end_time,
       reference_code: draft.reference_code,
     },
-    { title: 'Return trip' },
-    { title: 'Return trip' },
+    { title: 'Return trip', upload_id: 'staged-pdf' },
+    { title: 'Return trip', upload_id: 'staged-pdf' },
   ]);
-  expect(posted[1].upload_id).toBeUndefined();
-  expect(posted[2].upload_id).toBeUndefined();
 
   // Card-level: upload and open directly on the ticket card, without the detail modal.
   const outboundCard = wallet.getByRole('article', { name: /FlixBus: Berlin/ });

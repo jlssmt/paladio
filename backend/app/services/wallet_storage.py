@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -17,6 +18,7 @@ STORAGE_BASE_DIR = Path(
     or (resolve_runtime_data_dir() / "wallet_attachments")
 ).resolve()
 TEMP_STORAGE_DIR = (STORAGE_BASE_DIR / "temp").resolve()
+TEMP_UPLOAD_MAX_AGE_SECONDS = 24 * 60 * 60
 
 # Ensure directories exist
 STORAGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
@@ -57,9 +59,20 @@ def calculate_sha256(data: bytes) -> str:
     return h.hexdigest()
 
 
+def _purge_stale_temp_uploads() -> None:
+    # Confirmed and abandoned scans stay staged, so expired ones are purged or personal documents accumulate.
+    cutoff = time.time() - TEMP_UPLOAD_MAX_AGE_SECONDS
+    for entry in TEMP_STORAGE_DIR.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        if entry.stat().st_mtime < cutoff:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
 async def save_temp_upload(
     content: bytes, filename: str, mime_type: str, trip_id: str, uploader_id: str | None
 ) -> str:
+    _purge_stale_temp_uploads()
     upload_id = str(uuid.uuid4())
     temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -128,17 +141,11 @@ async def promote_temp_upload(
     ticket_id: str,
     session: AsyncSession,
 ) -> TripTicketAttachmentModel | None:
-    try:
-        temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
-    except ValueError:
-        return None
     temp_data = await get_temp_upload(upload_id, trip_id, uploader_id)
     if not temp_data:
         return None
-    attachment = await save_ticket_attachment(ticket_id, *temp_data, session)
-    # Keep staged data until the attachment has been saved.
-    shutil.rmtree(temp_dir, ignore_errors=True)
-    return attachment
+    # Copy, not move: one scan can back several tickets, so the staged file stays until it expires.
+    return await save_ticket_attachment(ticket_id, *temp_data, session)
 
 
 async def save_ticket_attachment(

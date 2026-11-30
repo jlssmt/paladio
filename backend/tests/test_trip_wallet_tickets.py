@@ -1,3 +1,5 @@
+import os
+import time
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -250,9 +252,14 @@ async def test_wallet_tickets_crud_and_auth(
         f"{tickets_url}/{saved['id']}/attachments/{saved['attachments'][0]['id']}"
     )
     assert (await async_client.get(original_url, headers=headers_a)).content == original
-    assert (
-        await async_client.post(tickets_url, json=payload, headers=headers_a)
-    ).status_code == 404
+
+    # One scan can back several tickets: the second ticket gets its own identical copy.
+    second = await async_client.post(tickets_url, json=payload, headers=headers_a)
+    assert second.status_code == 201
+    second_saved = second.json()
+    assert len(second_saved["attachments"]) == 1
+    assert second_saved["attachments"][0]["id"] != saved["attachments"][0]["id"]
+    assert second_saved["attachments"][0]["sha256"] == saved["attachments"][0]["sha256"]
 
     # 6. Ticket Update:
     update_res = await async_client.post(
@@ -445,6 +452,56 @@ async def test_bcbp_and_scan_pipeline(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_one_scan_attaches_to_every_ticket_it_creates(async_client: AsyncClient):
+    trip_ids = []
+    for destination in ("Madrid", "Lisbon"):
+        res = await async_client.post(
+            "/api/trips/",
+            json={
+                "destination": destination,
+                "start_date": "2026-10-18T10:00:00",
+                "end_date": "2026-10-23T15:00:00",
+                "itinerary_data": {"days": []},
+            },
+        )
+        assert res.status_code == 201
+        trip_ids.append(res.json()["id"])
+    trip_id, other_trip_id = trip_ids
+
+    raw_text = "Booking Confirmation: The Grand Luxury Hotel\nReservation Ref: HTL99421\nCheck-in: 2026-10-18"
+    scan = await async_client.post(
+        f"/api/trips/{trip_id}/tickets/scan", data={"raw_text": raw_text}
+    )
+    assert scan.status_code == 200
+    payload = {
+        **scan.json()["drafts"][0],
+        "upload_id": scan.json()["upload_id"],
+        "source": "scan",
+    }
+
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+    first = (await async_client.post(tickets_url, json=payload)).json()
+    second_res = await async_client.post(tickets_url, json=payload)
+    assert second_res.status_code == 201
+    second = second_res.json()
+    assert first["id"] != second["id"]
+    assert len(first["attachments"]) == 1
+    assert len(second["attachments"]) == 1
+    assert first["attachments"][0]["sha256"] == second["attachments"][0]["sha256"]
+    for ticket in (first, second):
+        attachment = ticket["attachments"][0]
+        downloaded = await async_client.get(
+            f"{tickets_url}/{ticket['id']}/attachments/{attachment['id']}"
+        )
+        assert downloaded.status_code == 200
+        assert downloaded.content == raw_text.encode("utf-8")
+
+    # The staged scan stays bound to the trip it was uploaded for.
+    other = await async_client.post(f"/api/trips/{other_trip_id}/tickets", json=payload)
+    assert other.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_trip_creation_seeds_scanned_documents(async_client: AsyncClient):
     scanned_doc = {
         "ticket_type": "flight",
@@ -623,3 +680,44 @@ async def test_wallet_storage_blocks_dot_wipe_and_meta_collision(tmp_path, monke
         await wallet_storage.get_temp_upload(upload_id, "trip-a", "owner-a") == loaded
     )
     assert not any((base / "ticket").iterdir())
+
+
+@pytest.mark.asyncio
+async def test_stale_temp_uploads_are_purged_on_next_save(tmp_path, monkeypatch):
+    from app.services import wallet_storage
+
+    base = tmp_path / "wallet_base"
+    temp = base / "temp"
+    outside = tmp_path / "outside"
+    temp.mkdir(parents=True)
+    outside.mkdir()
+    monkeypatch.setattr(wallet_storage, "STORAGE_BASE_DIR", base)
+    monkeypatch.setattr(wallet_storage, "TEMP_STORAGE_DIR", temp)
+
+    stale = temp / "stale-upload"
+    fresh = temp / "fresh-upload"
+    link = temp / "link-upload"
+    stale.mkdir()
+    fresh.mkdir()
+    link.symlink_to(outside, target_is_directory=True)
+    expired = time.time() - wallet_storage.TEMP_UPLOAD_MAX_AGE_SECONDS - 60
+    os.utime(stale, (expired, expired))
+    os.utime(link, (expired, expired), follow_symlinks=False)
+
+    upload_id = await wallet_storage.save_temp_upload(
+        b"PDF_BYTES", "ticket.pdf", "application/pdf", "trip-a", "owner-a"
+    )
+
+    assert not stale.exists()
+    assert fresh.exists()
+    assert outside.exists()
+    assert (temp / upload_id).is_dir()
+    # A different trip cannot claim the staged upload.
+    session = Mock(spec=AsyncSession)
+    assert (
+        await wallet_storage.promote_temp_upload(
+            upload_id, "trip-b", "owner-a", "ticket", session
+        )
+        is None
+    )
+    session.add.assert_not_called()
