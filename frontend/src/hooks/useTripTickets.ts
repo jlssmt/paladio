@@ -74,6 +74,8 @@ export interface AttractionSuggestion {
 export interface TravelDocumentDraft {
   ticket_type: TicketType;
   title: string;
+  source_filename?: string;
+  upload_id?: string | null;
   provider?: string | null;
   reference_code?: string | null;
   holder_name?: string | null;
@@ -95,10 +97,16 @@ export interface TravelDocumentDraft {
   warnings: string[];
 }
 
+export interface ScanFileFailure {
+  filename: string;
+  message: string;
+}
+
 export interface ScanResponse {
   drafts: TravelDocumentDraft[];
   upload_id?: string | null;
   raw_text_excerpt?: string | null;
+  failures?: ScanFileFailure[];
 }
 
 export function useTripTickets(tripId: string) {
@@ -297,11 +305,8 @@ export function useTripTickets(tripId: string) {
     }
   }, [tripId]);
 
-  const scanDocument = useCallback(
+  const scanDocumentRequest = useCallback(
     async (file?: File, rawText?: string): Promise<ScanResponse | null> => {
-      const baseUrl = getApiBaseUrl();
-      const token = getAuthToken();
-
       const formData = new FormData();
       if (file) {
         formData.append('file', file);
@@ -311,21 +316,30 @@ export function useTripTickets(tripId: string) {
         return null;
       }
 
+      const baseUrl = getApiBaseUrl();
+      const token = getAuthToken();
+      const response = await fetch(`${baseUrl}/trips/${tripId}/tickets/scan`, {
+        method: 'POST',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || `Scan failed: HTTP ${response.status}`);
+      }
+
+      return (await response.json()) as ScanResponse;
+    },
+    [tripId]
+  );
+
+  const scanDocument = useCallback(
+    async (file?: File, rawText?: string): Promise<ScanResponse | null> => {
       try {
-        const response = await fetch(`${baseUrl}/trips/${tripId}/tickets/scan`, {
-          method: 'POST',
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: formData,
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.detail || `Scan failed: HTTP ${response.status}`);
-        }
-
-        return (await response.json()) as ScanResponse;
+        return await scanDocumentRequest(file, rawText);
       } catch (err: unknown) {
         useNotificationStore.getState().addNotification({
           type: 'error',
@@ -335,7 +349,69 @@ export function useTripTickets(tripId: string) {
         return null;
       }
     },
-    [tripId]
+    [scanDocumentRequest]
+  );
+
+  const scanFiles = useCallback(
+    async (input: File[] | File | string): Promise<ScanResponse | null> => {
+      if (typeof input === 'string') {
+        return scanDocument(undefined, input);
+      }
+
+      const files = Array.isArray(input) ? input : [input];
+      if (files.length === 0) return null;
+
+      const drafts: TravelDocumentDraft[] = [];
+      const failures: ScanFileFailure[] = [];
+      const excerpts: string[] = [];
+      let singleFileResponse: ScanResponse | null = null;
+
+      for (const file of files) {
+        try {
+          const response = await scanDocumentRequest(file);
+          if (!response) {
+            failures.push({ filename: file.name, message: 'No scan response received.' });
+            continue;
+          }
+          if (files.length === 1) singleFileResponse = response;
+          drafts.push(...response.drafts.map((draft) => ({
+            ...draft,
+            source_filename: file.name,
+            upload_id: response.upload_id ?? undefined,
+          })));
+          if (response.raw_text_excerpt) {
+            excerpts.push(`${file.name}\n${response.raw_text_excerpt}`);
+          }
+        } catch (err: unknown) {
+          failures.push({
+            filename: file.name,
+            message: err instanceof Error ? err.message : 'Failed to scan document.',
+          });
+        }
+      }
+
+      if (failures.length > 0) {
+        useNotificationStore.getState().addNotification({
+          type: 'error',
+          title: 'Scan Error',
+          message: failures.map(({ filename, message }) => `${filename}: ${message}`).join('\n'),
+        });
+      }
+
+      if (files.length === 1 && singleFileResponse) {
+        return {
+          ...singleFileResponse,
+          drafts,
+          ...(failures.length > 0 ? { failures } : {}),
+        };
+      }
+      return {
+        drafts,
+        raw_text_excerpt: excerpts.length > 0 ? excerpts.join('\n\n') : undefined,
+        failures,
+      };
+    },
+    [scanDocument, scanDocumentRequest]
   );
 
   const setTicketExpenseLink = (ticketId: string, expenseId: string) => {
@@ -357,14 +433,6 @@ export function useTripTickets(tripId: string) {
     syncFromItinerary,
     syncItinerary: syncFromItinerary,
     scanDocument,
-    scanFiles: async (input: File[] | File | string): Promise<ScanResponse | null> => {
-      if (typeof input === 'string') {
-        return scanDocument(undefined, input);
-      }
-      if (Array.isArray(input)) {
-        return scanDocument(input[0], undefined);
-      }
-      return scanDocument(input, undefined);
-    },
+    scanFiles,
   };
 }

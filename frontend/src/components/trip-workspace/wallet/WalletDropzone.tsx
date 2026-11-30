@@ -42,14 +42,14 @@ export function WalletDropzone({
     e.stopPropagation();
     setIsDragOver(false);
 
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (!isScanning && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const files = Array.from(e.dataTransfer.files);
       onFilesSelected(files);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
+    if (!isScanning && e.target.files && e.target.files.length > 0) {
       const files = Array.from(e.target.files);
       onFilesSelected(files);
     }
@@ -59,6 +59,7 @@ export function WalletDropzone({
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
+    if (isScanning) return;
     if (e.clipboardData.files && e.clipboardData.files.length > 0) {
       const files = Array.from(e.clipboardData.files);
       onFilesSelected(files);
@@ -120,6 +121,7 @@ export function WalletDropzone({
         ref={fileInputRef}
         type="file"
         multiple
+        disabled={isScanning}
         accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.pkpass"
         onChange={handleFileInputChange}
         style={{ display: 'none' }}
