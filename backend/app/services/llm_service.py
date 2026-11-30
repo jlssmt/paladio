@@ -1399,7 +1399,7 @@ class LLMService:
             res = await agent.run(prompt, model=model)
             return res.output
         except Exception as e:
-            logger.warning(f"Structured extraction failed via LLM: {e}")
+            logger.warning("Structured extraction failed via LLM: %s", type(e).__name__)
             return None
 
     @classmethod

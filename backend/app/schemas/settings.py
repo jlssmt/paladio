@@ -60,6 +60,10 @@ class SwarmConfigPayload(BaseModel):
     auto_ticket_ingestion: bool = Field(
         default=True, description="Automatically trigger ticket parser on file upload"
     )
+    wallet_import_mode: Literal["rules", "llm"] = Field(
+        default="rules",
+        description="Use local rules or allow sending extracted wallet text to the configured LLM",
+    )
     require_human_approval_on_repair: bool = Field(
         default=False,
         description="Pause and require explicit approval on swarm repair node",
