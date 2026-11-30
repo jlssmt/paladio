@@ -307,6 +307,7 @@ function ScanReviewDialog({
                     <input
                       type="checkbox"
                       checked={isSelected}
+                      disabled={isSubmitting}
                       onChange={() => toggleSelect(idx)}
                       style={{ cursor: 'pointer', accentColor: 'var(--color-accent-primary, #1E3A8A)' }}
                     />
@@ -395,6 +396,27 @@ function ScanReviewDialog({
                       style={inputStyle}
                     />
                   </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <label style={labelStyle}>
+                    {t('wallet.field_start_departure_checkin')}
+                    <input
+                      value={draft.start_time || ''}
+                      onChange={(e) => handleFieldChange(idx, 'start_time', e.target.value)}
+                      placeholder="YYYY-MM-DDTHH:mm"
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={labelStyle}>
+                    {t('wallet.field_end_arrival_checkout')}
+                    <input
+                      value={draft.end_time || ''}
+                      onChange={(e) => handleFieldChange(idx, 'end_time', e.target.value)}
+                      placeholder="YYYY-MM-DDTHH:mm"
+                      style={inputStyle}
+                    />
+                  </label>
                 </div>
 
                 {/* Seat/Room & Code */}

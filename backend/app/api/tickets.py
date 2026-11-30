@@ -26,6 +26,7 @@ from app.schemas.ticket import (
     TripTicketsListResponse,
     TripTicketUpdate,
 )
+from app.services.settings_service import SettingsService
 from app.services.travel_document_scanner import (
     MAX_FILE_SIZE,
     detect_magic_type,
@@ -240,7 +241,13 @@ async def scan_ticket(
             pass
 
     try:
-        drafts, excerpt = await scan_travel_document(content, filename, trip_year)
+        settings = await SettingsService.get_domain_settings(session, "swarm")
+        drafts, excerpt = await scan_travel_document(
+            content,
+            filename,
+            trip_year,
+            llm_session=session if settings["wallet_import_mode"] == "llm" else None,
+        )
     except ValueError as e:
         err_msg = str(e)
         if "maximum size limit" in err_msg:
