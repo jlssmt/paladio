@@ -176,12 +176,12 @@ export function GenericTicketCard({
 
       {/* Reference code and Seat */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-        {ticket.booking_reference && (
+        {ticket.reference_code && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <span className="font-mono text-muted" style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>
               {t('wallet.ref_label')}
             </span>
-            <CopyButton value={ticket.booking_reference} label={ticket.booking_reference} />
+            <CopyButton value={ticket.reference_code} label={ticket.reference_code} />
           </div>
         )}
 

@@ -366,16 +366,16 @@ function ScanReviewDialog({
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
                       <label style={labelStyle}>{t('wallet.field_reference_pnr')}</label>
-                      {confidenceMap.booking_reference != null && (
+                      {confidenceMap.reference_code != null && (
                         <span style={{ fontSize: '9px', color: '#059669', fontWeight: 600 }}>
-                          {t('wallet.confidence_pct', { pct: Math.round(confidenceMap.booking_reference * 100) })}
+                          {t('wallet.confidence_pct', { pct: Math.round(confidenceMap.reference_code * 100) })}
                         </span>
                       )}
                     </div>
                     <input
                       type="text"
-                      value={draft.booking_reference || ''}
-                      onChange={(e) => handleFieldChange(idx, 'booking_reference', e.target.value)}
+                      value={draft.reference_code || ''}
+                      onChange={(e) => handleFieldChange(idx, 'reference_code', e.target.value)}
                       style={inputStyle}
                     />
                   </div>

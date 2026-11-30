@@ -342,14 +342,14 @@ export function TicketDetailModal({
               </div>
             )}
 
-            {activeTicket.booking_reference && (
+            {activeTicket.reference_code && (
               <div>
                 <div style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>{t('wallet.field_reference_pnr')}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary, #0F172A)' }}>
-                    {activeTicket.booking_reference}
+                    {activeTicket.reference_code}
                   </span>
-                  <CopyButton text={activeTicket.booking_reference} label={t('wallet.copy_pnr')} size="sm" />
+                  <CopyButton text={activeTicket.reference_code} label={t('wallet.copy_pnr')} size="sm" />
                 </div>
               </div>
             )}

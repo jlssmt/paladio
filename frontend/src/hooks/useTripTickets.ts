@@ -16,18 +16,11 @@ export interface TicketAttachment {
   created_at: string;
 }
 
-export type TripTicketCreateInput = Partial<TripTicket> & {
+export type TripTicketCreateInput = TripTicketUpdateInput & {
   upload_id?: string | null;
-  booking_reference?: string | null;
-  departure_tz?: string | null;
-  arrival_tz?: string | null;
 };
 
-export type TripTicketUpdateInput = Partial<TripTicket> & {
-  booking_reference?: string | null;
-  departure_tz?: string | null;
-  arrival_tz?: string | null;
-};
+export type TripTicketUpdateInput = Partial<Omit<TripTicket, 'booking_reference' | 'departure_tz' | 'arrival_tz'>>;
 
 export interface TripTicket {
   id: string;
@@ -82,14 +75,11 @@ export interface TravelDocumentDraft {
   title: string;
   provider?: string | null;
   reference_code?: string | null;
-  booking_reference?: string | null;
   holder_name?: string | null;
   start_time?: string | null;
   end_time?: string | null;
   start_tz?: string | null;
   end_tz?: string | null;
-  departure_tz?: string | null;
-  arrival_tz?: string | null;
   seat_or_room?: string | null;
   location_or_venue?: string | null;
   price?: number | null;
@@ -202,7 +192,7 @@ export function useTripTickets(tripId: string) {
   );
 
   const updateTicket = useCallback(
-    async (ticketId: string, data: Partial<TripTicket>): Promise<TripTicket | null> => {
+    async (ticketId: string, data: TripTicketUpdateInput): Promise<TripTicket | null> => {
       // Optimistic update
       const prevTickets = [...tickets];
       setTickets((prev) =>

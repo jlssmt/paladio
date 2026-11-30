@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
-import { TripTicket, TicketType, TicketStatus } from '@/hooks/useTripTickets';
+import { TripTicket, TripTicketUpdateInput, TicketType, TicketStatus } from '@/hooks/useTripTickets';
 import { TICKET_TYPE_CONFIG, STATUS_BADGE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
+import { ticketDateTimeForSave, ticketDateTimeToInput } from '@/lib/wallet/ticketDateTime';
 import { CustomSelect } from '../parts/CustomSelect';
 import { AlertTriangleIcon, CalendarIcon, ClockIcon, CloseIcon } from '@/components/icons';
 import { PaladioSingleDatePicker } from '@/components/trip-creation/PaladioSingleDatePicker';
@@ -15,7 +16,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 interface TicketFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (formData: Record<string, unknown>) => Promise<void>;
+  onSubmit: (formData: TripTicketUpdateInput) => Promise<void>;
   initialTicket?: TripTicket | null;
   defaultType?: TicketType;
 }
@@ -63,7 +64,7 @@ function TicketFormDialog({
   dataState,
 }: {
   onClose: () => void;
-  onSubmit: (formData: Record<string, unknown>) => Promise<void>;
+  onSubmit: (formData: TripTicketUpdateInput) => Promise<void>;
   initialTicket?: TripTicket | null;
   defaultType?: TicketType;
   dataState: 'open' | 'closing';
@@ -78,14 +79,14 @@ function TicketFormDialog({
   const [title, setTitle] = useState(initialTicket?.title || '');
   const [status, setStatus] = useState<TicketStatus>(initialTicket?.status || 'confirmed');
   const [provider, setProvider] = useState(initialTicket?.provider || '');
-  const [bookingRef, setBookingRef] = useState(initialTicket?.booking_reference || '');
+  const [bookingRef, setBookingRef] = useState(initialTicket?.reference_code || '');
   const [holderName, setHolderName] = useState(initialTicket?.holder_name || '');
   const [seatOrRoom, setSeatOrRoom] = useState(initialTicket?.seat_or_room || '');
   const [locationOrVenue, setLocationOrVenue] = useState(initialTicket?.location_or_venue || '');
-  const [startTime, setStartTime] = useState(initialTicket?.start_time ? initialTicket.start_time.slice(0, 16) : '');
-  const [endTime, setEndTime] = useState(initialTicket?.end_time ? initialTicket.end_time.slice(0, 16) : '');
-  const [departureTz, setDepartureTz] = useState(initialTicket?.departure_tz || '');
-  const [arrivalTz, setArrivalTz] = useState(initialTicket?.arrival_tz || '');
+  const [startTime, setStartTime] = useState(() => ticketDateTimeToInput(initialTicket?.start_time, initialTicket?.start_tz));
+  const [endTime, setEndTime] = useState(() => ticketDateTimeToInput(initialTicket?.end_time, initialTicket?.end_tz));
+  const [departureTz, setDepartureTz] = useState(initialTicket?.start_tz || '');
+  const [arrivalTz, setArrivalTz] = useState(initialTicket?.end_tz || '');
   const [barcodeValue, setBarcodeValue] = useState(initialTicket?.barcode_value || '');
   const [barcodeFormat, setBarcodeFormat] = useState<'qr' | 'aztec' | 'pdf417' | 'code128' | 'datamatrix'>(
     initialTicket?.barcode_format || 'qr'
@@ -114,26 +115,32 @@ function TicketFormDialog({
   const getTimePart = (dt: string) => (dt && dt.includes('T') ? dt.split('T')[1].slice(0, 5) : '');
   const formatShortDate = (dateStr: string) => {
     if (!dateStr) return t('wallet.select_date');
-    const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
-    if (!y || !m || !d) return dateStr;
-    return new Date(y, m - 1, d).toLocaleDateString(intlLocale, {
+    const date = new Date(`${dateStr}T00:00:00Z`);
+    if (isNaN(date.getTime())) return dateStr;
+    return date.toLocaleDateString(intlLocale, {
+      timeZone: 'UTC',
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     });
-  };
-  const getTodayLocalDate = () => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       setErrorMsg(t('wallet.err_title_required'));
+      return;
+    }
+
+    const startZone = departureTz.trim();
+    const endZone = arrivalTz.trim();
+    let startTimestamp;
+    let endTimestamp;
+    try {
+      startTimestamp = ticketDateTimeForSave(startTime, startZone, initialTicket?.start_time, initialTicket?.start_tz);
+      endTimestamp = ticketDateTimeForSave(endTime, endZone, initialTicket?.end_time, initialTicket?.end_tz);
+    } catch {
+      setErrorMsg(t('wallet.err_invalid_ticket_datetime'));
       return;
     }
 
@@ -155,19 +162,19 @@ function TicketFormDialog({
       if (wifiPass) updatedMetadata.wifi_password = wifiPass;
     }
 
-    const payload: Record<string, unknown> = {
+    const payload: TripTicketUpdateInput = {
       ticket_type: ticketType,
       title: title.trim(),
       status,
       provider: provider.trim() || undefined,
-      booking_reference: bookingRef.trim() || undefined,
+      reference_code: bookingRef.trim() || (initialTicket?.reference_code ? null : undefined),
       holder_name: holderName.trim() || undefined,
       seat_or_room: seatOrRoom.trim() || undefined,
       location_or_venue: locationOrVenue.trim() || undefined,
-      start_time: startTime ? new Date(startTime).toISOString() : undefined,
-      end_time: endTime ? new Date(endTime).toISOString() : undefined,
-      departure_tz: departureTz.trim() || undefined,
-      arrival_tz: arrivalTz.trim() || undefined,
+      ...(startTimestamp !== undefined && { start_time: startTimestamp }),
+      ...(endTimestamp !== undefined && { end_time: endTimestamp }),
+      start_tz: startZone || (initialTicket?.start_tz ? null : undefined),
+      end_tz: endZone || (initialTicket?.end_tz ? null : undefined),
       barcode_value: barcodeValue.trim() || undefined,
       barcode_format: barcodeValue.trim() ? barcodeFormat : undefined,
       access_code: accessCode.trim() || undefined,
@@ -317,6 +324,7 @@ function TicketFormDialog({
         >
           {errorMsg && (
             <div
+              role="alert"
               style={{
                 background: 'var(--color-danger-soft)',
                 border: '1px solid var(--color-danger)',
@@ -868,7 +876,8 @@ function TicketFormDialog({
           if (!activeTimeField) return;
           const current = activeTimeField === 'start' ? startTime : endTime;
           const setter = activeTimeField === 'start' ? setStartTime : setEndTime;
-          const existingDate = getDatePart(current) || getTodayLocalDate();
+          const zone = activeTimeField === 'start' ? departureTz : arrivalTz;
+          const existingDate = getDatePart(current) || getDatePart(ticketDateTimeToInput(new Date().toISOString(), zone));
           setter(`${existingDate}T${newHHmm}`);
         }}
         anchorLabel={activeTimeField === 'start' ? t('wallet.start_time_label') : t('wallet.end_time_label')}

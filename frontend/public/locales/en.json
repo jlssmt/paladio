@@ -4337,6 +4337,7 @@
     "end_time_label": "End Time",
     "err_import_drafts": "Failed to import drafts to wallet",
     "err_save_ticket": "Failed to save ticket",
+    "err_invalid_ticket_datetime": "Check the ticket dates and time zones. Choose a time that exists in its time zone.",
     "err_select_draft": "Please select at least one ticket draft to add.",
     "err_title_required": "Ticket title is required.",
     "expiry_end": "EXPIRY / END",
