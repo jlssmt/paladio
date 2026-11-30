@@ -17,6 +17,7 @@ test('scans every selected file in order and keeps partial failures and draft up
 
   const scannedFiles: string[] = [];
   const postedTickets: Array<{ title: string; upload_id?: string }> = [];
+  const identicalBytes = Buffer.from('%PDF-identical');
   let inFlightScans = 0;
   let maxInFlightScans = 0;
 
@@ -64,13 +65,15 @@ test('scans every selected file in order and keeps partial failures and draft up
   await mount(<TripWalletView tripId="trip-1" itinerary={null} />);
   const fileInput = page.locator('input[type="file"]');
   await fileInput.setInputFiles([
-    { name: 'outbound.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1') },
+    { name: 'outbound.pdf', mimeType: 'application/pdf', buffer: identicalBytes },
+    { name: 'outbound-copy.pdf', mimeType: 'application/pdf', buffer: identicalBytes },
     { name: 'unreadable.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-2') },
     { name: 'hotel.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-3') },
   ]);
 
   const review = page.getByRole('dialog');
   await expect(review).toBeVisible();
+  await expect(review.getByText('outbound-copy.pdf: Duplicate document skipped.')).toBeVisible();
   await expect(review.getByText('unreadable.pdf: Unreadable PDF')).toBeVisible();
   await expect(review.getByText('outbound.pdf').first()).toBeVisible();
   await expect(review.getByText('hotel.pdf')).toBeVisible();

@@ -42,6 +42,7 @@ class TravelDocumentDraft(BaseModel):
     notes: str | None = None
     field_confidence: dict[str, float] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    scan_update_eligible: bool = True
 
 
 class TravelDocumentScanResponse(BaseModel):

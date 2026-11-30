@@ -494,9 +494,16 @@ async def sync_trip_tickets(trip: TripModel, session: AsyncSession) -> dict[str,
     """
     seeds, suggestions = extract_itinerary_seeds(trip)
 
-    stmt = select(TripTicketModel).where(
-        TripTicketModel.trip_id == trip.id,
-        TripTicketModel.source.in_(["itinerary", "scan"]),
+    # Read user_modified under the same lock as scan updates and attachment saves.
+    stmt = (
+        select(TripTicketModel)
+        .where(
+            TripTicketModel.trip_id == trip.id,
+            TripTicketModel.source.in_(["itinerary", "scan"]),
+        )
+        .order_by(TripTicketModel.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     existing_tickets = list((await session.execute(stmt)).scalars().all())
     existing_by_ref = {t.source_ref: t for t in existing_tickets if t.source_ref}

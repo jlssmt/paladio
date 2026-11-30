@@ -23,6 +23,7 @@ from app.schemas.ticket import (
     TripTicketAttachmentResponse,
     TripTicketCreate,
     TripTicketResponse,
+    TripTicketScanUpdate,
     TripTicketsListResponse,
     TripTicketUpdate,
 )
@@ -31,16 +32,20 @@ from app.services.travel_document_scanner import (
     MAX_FILE_SIZE,
     detect_magic_type,
     scan_travel_document,
+    suggest_wallet_ticket_matches,
 )
 from app.services.wallet_storage import save_temp_upload, save_ticket_attachment
 from app.wallet.seeding import extract_itinerary_seeds, sync_trip_tickets
 from app.wallet.service import (
+    apply_ticket_scan,
     check_trip_access,
     create_ticket,
     delete_ticket,
     get_attachment_file,
     get_ticket,
+    get_ticket_model,
     list_tickets,
+    reject_duplicate_document,
     serialize_attachment,
     update_ticket,
 )
@@ -160,6 +165,21 @@ async def update_trip_ticket(
     return await update_ticket(trip_id, ticket_id, ticket_in, current_user, session)
 
 
+@router.post(
+    "/{trip_id}/tickets/{ticket_id}/scan-update",
+    response_model=TripTicketResponse,
+    summary="Apply reviewed scan details and attach the source document",
+)
+async def update_ticket_from_scan(
+    trip_id: str,
+    ticket_id: str,
+    ticket_in: TripTicketScanUpdate,
+    current_user: Annotated[UserModel | None, Depends(get_optional_user)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+):
+    return await apply_ticket_scan(trip_id, ticket_id, ticket_in, current_user, session)
+
+
 @router.delete(
     "/{trip_id}/tickets/{ticket_id}",
     status_code=status.HTTP_200_OK,
@@ -207,12 +227,15 @@ async def scan_ticket(
     trip_id: str,
     file: UploadFile | None = File(None),
     raw_text: str | None = Form(None),
+    ticket_id: str | None = Form(None),
     current_user: UserModel | None = Depends(get_optional_user),
     session: AsyncSession = Depends(get_db),
 ):
     trip, _ = await check_trip_access(
         trip_id, current_user, session, require_write=True
     )
+    if ticket_id is not None:
+        await get_ticket_model(trip_id, ticket_id, current_user, session)
 
     content: bytes
     filename = "document.txt"
@@ -232,6 +255,10 @@ async def scan_ticket(
             detail="Must provide an uploaded file or raw text to scan",
         )
 
+    await reject_duplicate_document(
+        trip_id, current_user, content, session, ticket_id=ticket_id
+    )
+
     # Resolve trip start year for Julian date resolution
     trip_year = 2026
     if trip.start_date:
@@ -248,6 +275,17 @@ async def scan_ticket(
             trip_year,
             llm_session=session if settings["wallet_import_mode"] == "llm" else None,
         )
+        ticket_suggestions = []
+        if ticket_id is None and settings["wallet_import_mode"] == "llm":
+            try:
+                visible_tickets = await list_tickets(
+                    trip_id, current_user, None, None, session
+                )
+                ticket_suggestions = await suggest_wallet_ticket_matches(
+                    drafts, visible_tickets, session
+                )
+            except Exception:
+                logger.exception("Could not generate advisory Wallet ticket matches")
     except ValueError as e:
         err_msg = str(e)
         if "maximum size limit" in err_msg:
@@ -275,6 +313,7 @@ async def scan_ticket(
         drafts=drafts,
         upload_id=upload_id,
         raw_text_excerpt=excerpt,
+        ticket_suggestions=ticket_suggestions,
     )
 
 
@@ -293,6 +332,9 @@ async def upload_ticket_attachment(
 ):
     await get_ticket(trip_id, ticket_id, current_user, session, require_write=True)
     content = await read_wallet_upload(file)
+    await reject_duplicate_document(
+        trip_id, current_user, content, session, ticket_id=ticket_id
+    )
     attachment = await save_ticket_attachment(
         ticket_id,
         content,

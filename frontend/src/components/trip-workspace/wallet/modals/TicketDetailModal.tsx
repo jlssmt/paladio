@@ -21,6 +21,7 @@ interface TicketDetailModalProps {
   tickets?: TripTicket[];
   onSelectTicket?: (t: TripTicket) => void;
   onAttachFile: (ticketId: string, file: File) => Promise<void>;
+  reviewOpen?: boolean;
 }
 
 export function TicketDetailModal({
@@ -30,6 +31,7 @@ export function TicketDetailModal({
   tickets = [],
   onSelectTicket,
   onAttachFile,
+  reviewOpen,
 }: TicketDetailModalProps) {
   const { t, locale } = useTranslation();
   const isMounted = useIsMounted();
@@ -53,7 +55,7 @@ export function TicketDetailModal({
 
   // Keyboard navigation & Esc key listener
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || reviewOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -69,7 +71,7 @@ export function TicketDetailModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, tickets, ticket, onClose, onSelectTicket]);
+  }, [isOpen, reviewOpen, tickets, ticket, onClose, onSelectTicket]);
 
   // Screen Wake Lock API
   useEffect(() => {
@@ -165,6 +167,7 @@ export function TicketDetailModal({
     <div
       role="dialog"
       aria-modal="true"
+      inert={reviewOpen}
       className="paladio-modal-backdrop"
       data-state={dataState}
       style={{

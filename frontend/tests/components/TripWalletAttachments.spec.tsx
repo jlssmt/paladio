@@ -15,6 +15,9 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
   };
   const original = { id: 'original', filename: 'flixbus.pdf', mime_type: 'application/pdf' };
   const posted: { title: string; upload_id?: string }[] = [];
+  const scannedFiles: string[] = [];
+  const scannedBodies: string[] = [];
+  const uploadedAttachments: string[] = [];
   const cors = { 'access-control-allow-origin': '*' };
   await page.route('**/api/trips/wallet-test/tickets**', async (route) => {
     const request = route.request();
@@ -26,6 +29,16 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
       });
     }
     if (path.endsWith('/scan')) {
+      const body = request.postData() ?? '';
+      const filename = /filename="([^"]+)"/.exec(body)?.[1] ?? '';
+      scannedFiles.push(filename);
+      scannedBodies.push(body);
+      if (filename === 'duplicate.pdf') {
+        return route.fulfill({ status: 409, headers: cors, json: { detail: 'wallet_duplicate_document' } });
+      }
+      if (filename === 'card.pdf') {
+        return route.fulfill({ status: 422, headers: cors, json: { detail: 'Unreadable PDF' } });
+      }
       return route.fulfill({
         headers: cors,
         json: { upload_id: 'staged-pdf', drafts: [draft, { ...draft, title: 'Return trip' }] },
@@ -34,6 +47,7 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
     if (path.endsWith('/attachments')) {
       expect(path).toContain('/outbound/attachments');
       const name = /filename="([^"]+)"/.exec(request.postData() ?? '')?.[1] ?? 'upload.pdf';
+      uploadedAttachments.push(name);
       return route.fulfill({ status: 201, headers: cors, json: { ...original, id: name, filename: name } });
     }
     if (path.endsWith('/attachments/original')) {
@@ -87,10 +101,20 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
   // Card-level: upload and open directly on the ticket card, without the detail modal.
   const outboundCard = wallet.getByRole('article', { name: /FlixBus: Berlin/ });
   await outboundCard.getByLabel('+ ATTACH DOC').setInputFiles({
+    name: 'duplicate.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-duplicate'),
+  });
+  await expect(outboundCard.getByRole('alert')).toHaveText('Duplicate document skipped.');
+  expect(uploadedAttachments).toEqual([]);
+  expect(scannedFiles.at(-1)).toBe('duplicate.pdf');
+  expect(scannedBodies.at(-1)).toContain('name="ticket_id"');
+  expect(scannedBodies.at(-1)).toContain('\r\n\r\noutbound\r\n');
+
+  await outboundCard.getByLabel('+ ATTACH DOC').setInputFiles({
     name: 'card.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
   });
   const cardRow = outboundCard.getByRole('button', { name: 'card.pdf' });
   await expect(cardRow).toBeVisible();
+  expect(uploadedAttachments).toContain('card.pdf');
   // The extension sits directly after a short stem rather than at the row's right edge.
   const stemBox = await cardRow.getByText('card', { exact: true }).boundingBox();
   const extBox = await cardRow.getByText('.pdf', { exact: true }).boundingBox();

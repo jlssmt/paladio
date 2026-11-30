@@ -20,13 +20,50 @@ from app.schemas.ticket import (
     TripTicketAttachmentResponse,
     TripTicketCreate,
     TripTicketResponse,
+    TripTicketScanUpdate,
     TripTicketUpdate,
     validate_type_metadata,
 )
 from app.services.wallet_storage import (
+    calculate_sha256,
     delete_ticket_attachments_files,
+    get_temp_upload,
     promote_temp_upload,
+    save_ticket_attachment,
 )
+
+DUPLICATE_DOCUMENT = "wallet_duplicate_document"
+
+
+def _ticket_is_visible(visibility: str, created_by: str | None, user_id: str | None) -> bool:
+    return visibility != "private" or not created_by or created_by == user_id
+
+
+async def reject_duplicate_document(
+    trip_id: str,
+    user: UserModel | None,
+    content: bytes,
+    session: AsyncSession,
+    *,
+    ticket_id: str | None = None,
+) -> None:
+    stmt = (
+        select(TripTicketModel.visibility, TripTicketModel.created_by)
+        .join(TripTicketAttachmentModel)
+        .where(
+            TripTicketModel.trip_id == trip_id,
+            TripTicketAttachmentModel.sha256 == calculate_sha256(content),
+        )
+    )
+    if ticket_id is not None:
+        stmt = stmt.where(TripTicketModel.id == ticket_id)
+    user_id = user.id if user else None
+    matches = await session.execute(stmt)
+    if any(
+        _ticket_is_visible(visibility, created_by, user_id)
+        for visibility, created_by in matches
+    ):
+        raise HTTPException(status_code=409, detail=DUPLICATE_DOCUMENT)
 
 
 async def check_trip_access(
@@ -167,7 +204,7 @@ async def list_tickets(
     out: list[TripTicketResponse] = []
     current_uid = user.id if user else None
     for t in tickets:
-        if t.visibility == "private" and t.created_by and t.created_by != current_uid:
+        if not _ticket_is_visible(t.visibility, t.created_by, current_uid):
             continue
         out.append(serialize_ticket_model(t))
 
@@ -212,11 +249,7 @@ async def get_ticket_model(
         )
 
     current_uid = user.id if user else None
-    if (
-        ticket.visibility == "private"
-        and ticket.created_by
-        and ticket.created_by != current_uid
-    ):
+    if not _ticket_is_visible(ticket.visibility, ticket.created_by, current_uid):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found"
         )
@@ -321,7 +354,7 @@ async def update_ticket(
 ) -> TripTicketResponse:
     await check_trip_access(trip_id, user, session, require_write=True)
 
-    ticket = await get_ticket_model(trip_id, ticket_id, user, session)
+    ticket = await get_ticket_model(trip_id, ticket_id, user, session, for_update=True)
 
     update_dict = data.model_dump(exclude_unset=True)
     if "expense_id" in update_dict:
@@ -392,6 +425,88 @@ async def update_ticket(
     return serialize_ticket_model(ticket)
 
 
+async def apply_ticket_scan(
+    trip_id: str,
+    ticket_id: str,
+    data: TripTicketScanUpdate,
+    user: UserModel | None,
+    session: AsyncSession,
+) -> TripTicketResponse:
+    await check_trip_access(trip_id, user, session, require_write=True)
+    ticket = await get_ticket_model(trip_id, ticket_id, user, session, for_update=True)
+    upload = await get_temp_upload(data.upload_id, trip_id, user.id if user else None)
+    if upload is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Scan upload unavailable. Scan the original file again before saving.",
+        )
+
+    allowed_metadata = {
+        "flight": {"gate", "terminal", "boarding_time"},
+        "transit": {"coach", "platform"},
+    }.get(ticket.ticket_type, set())
+    if not data.metadata.keys() <= allowed_metadata or any(
+        not value.strip() for value in data.metadata.values()
+    ):
+        raise HTTPException(status_code=422, detail="Invalid scanned ticket details.")
+
+    current = serialize_ticket_model(ticket)
+    fields = data.model_dump(
+        include={"seat_or_room", "access_code", "barcode_value", "barcode_format"},
+        exclude_none=True,
+    )
+    existing = {key: getattr(current, key) for key in fields}
+    pairs = [(existing[key], value) for key, value in fields.items()] + [
+        (current.metadata.get(key), value) for key, value in data.metadata.items()
+    ]
+    # One staged document may be attached to many tickets, but only once to each.
+    attachment_id = str(
+        uuid.uuid5(uuid.NAMESPACE_URL, f"paladio:wallet:{ticket_id}:{data.upload_id}")
+    )
+    attached = any(attachment.id == attachment_id for attachment in current.attachments)
+    if attached and all(old == new for old, new in pairs):
+        return current
+    if not attached:
+        await reject_duplicate_document(
+            trip_id, user, upload[0], session, ticket_id=ticket_id
+        )
+
+    if data.expected_updated_at != current.updated_at or any(
+        old and old != new for old, new in pairs
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Ticket changed. Scan again to review the latest details.",
+        )
+
+    if (data.barcode_format and not data.barcode_value) or (
+        data.barcode_value
+        and current.barcode_format
+        and data.barcode_format != current.barcode_format
+    ):
+        raise HTTPException(status_code=422, detail="Invalid scanned barcode details.")
+
+    for key, value in fields.items():
+        if not existing[key]:
+            if key in {"access_code", "barcode_value"}:
+                value = encrypt_wallet_secret(value)
+            setattr(ticket, key, value)
+    if data.metadata:
+        ticket.ticket_metadata = {**current.metadata, **data.metadata}
+    if pairs:
+        ticket.user_modified = True
+
+    if attached:
+        await session.commit()
+    else:
+        # Storage commits the attachment row and ticket edits in the same transaction.
+        await save_ticket_attachment(
+            ticket.id, *upload, session, attachment_id=attachment_id
+        )
+    await session.refresh(ticket)
+    return serialize_ticket_model(ticket)
+
+
 async def delete_ticket(
     trip_id: str,
     ticket_id: str,
@@ -429,11 +544,7 @@ async def get_attachment_file(
         )
 
     current_uid = user.id if user else None
-    if (
-        ticket.visibility == "private"
-        and ticket.created_by
-        and ticket.created_by != current_uid
-    ):
+    if not _ticket_is_visible(ticket.visibility, ticket.created_by, current_uid):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found"
         )

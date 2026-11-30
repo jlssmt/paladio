@@ -4,38 +4,47 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
-import { ScanFileFailure, TravelDocumentDraft, TicketType } from '@/hooks/useTripTickets';
+import { ScanFileFailure, TravelDocumentDraft, TicketType, TripTicket } from '@/hooks/useTripTickets';
 import { TICKET_TYPE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
+import { ticketDateTimeToInput } from '@/lib/wallet/ticketDateTime';
+import { proposeScanUpdate } from '@/lib/wallet/scanTicketUpdate';
+import type { ScanTicketUpdate } from '@/lib/wallet/scanTicketUpdate';
 import { CustomSelect } from '../parts/CustomSelect';
 import { AlertTriangleIcon, CloseIcon } from '@/components/icons';
 import { useTranslation } from '@/hooks/useTranslation';
 
+export interface ScanReviewItem {
+  draft: TravelDocumentDraft;
+  update?: ScanTicketUpdate;
+  manuallyAssigned?: boolean;
+  suggestedTicketId?: string;
+}
+
 interface ScanReviewModalProps {
   isOpen: boolean;
   onClose: () => void;
-  drafts: TravelDocumentDraft[];
+  items: ScanReviewItem[];
   uploadId?: string;
   rawTextExcerpt?: string;
   failures?: ScanFileFailure[];
-  onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
+  existingTickets: TripTicket[];
+  allowTicketAssignment?: boolean;
+  onConfirmDraft: (item: ScanReviewItem, uploadId?: string, applyFields?: boolean) => Promise<void>;
 }
 
 export function ScanReviewModal({
   isOpen,
   onClose,
-  drafts,
+  items,
   uploadId,
   rawTextExcerpt,
   failures = [],
+  existingTickets,
+  allowTicketAssignment = false,
   onConfirmDraft,
 }: ScanReviewModalProps) {
   const isMounted = useIsMounted();
-  const [cachedDrafts, setCachedDrafts] = useState<TravelDocumentDraft[]>(drafts);
-  if (drafts.length > 0 && drafts !== cachedDrafts) {
-    setCachedDrafts(drafts);
-  }
-  const activeDrafts = drafts.length > 0 ? drafts : cachedDrafts;
-  const { shouldRender, dataState } = useAnimatedMount(isOpen && activeDrafts.length > 0, 150);
+  const { shouldRender, dataState } = useAnimatedMount(isOpen && items.length > 0, 150);
 
   // Lock body scroll while modal is open
   useEffect(() => {
@@ -47,16 +56,18 @@ export function ScanReviewModal({
     };
   }, [isOpen]);
 
-  if (!shouldRender || activeDrafts.length === 0 || !isMounted) return null;
+  if (!shouldRender || items.length === 0 || !isMounted) return null;
 
   return createPortal(
     <ScanReviewDialog
-      key={activeDrafts.map((d) => `${d.upload_id || uploadId || ''}:${d.source_filename || ''}:${d.title}`).join('|')}
+      key={items.map(({ draft, update }) => `${draft.upload_id || uploadId || ''}:${draft.title}:${update?.ticket.id || ''}`).join('|')}
       onClose={onClose}
-      drafts={activeDrafts}
+      items={items}
       uploadId={uploadId}
       rawTextExcerpt={rawTextExcerpt}
       failures={failures}
+      existingTickets={existingTickets}
+      allowTicketAssignment={allowTicketAssignment}
       onConfirmDraft={onConfirmDraft}
       dataState={dataState}
     />,
@@ -66,28 +77,48 @@ export function ScanReviewModal({
 
 function ScanReviewDialog({
   onClose,
-  drafts,
+  items,
   uploadId,
   rawTextExcerpt,
   failures,
+  existingTickets,
+  allowTicketAssignment,
   onConfirmDraft,
   dataState,
 }: {
   onClose: () => void;
-  drafts: TravelDocumentDraft[];
+  items: ScanReviewItem[];
   uploadId?: string;
   rawTextExcerpt?: string;
   failures: ScanFileFailure[];
-  onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
+  existingTickets: TripTicket[];
+  allowTicketAssignment: boolean;
+  onConfirmDraft: ScanReviewModalProps['onConfirmDraft'];
   dataState: 'open' | 'closing';
 }) {
   const { t } = useTranslation();
-  const [editedDrafts, setEditedDrafts] = useState<TravelDocumentDraft[]>(drafts);
+  const [editedItems, setEditedItems] = useState(items);
+  const [assignedTicketIds, setAssignedTicketIds] = useState<(string | null)[]>(
+    items.map(({ update }) => update?.ticket.id ?? null)
+  );
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
-    new Set(drafts.map((_, idx) => idx))
+    new Set(items.map((_, idx) => idx))
+  );
+  const [applyFieldIndices, setApplyFieldIndices] = useState<Set<number>>(
+    new Set(items.flatMap(({ update }, idx) => update?.preview.length ? [idx] : []))
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const reviewItems = editedItems.map((item, index) => {
+    if (!allowTicketAssignment) return item;
+    const ticket = existingTickets.find((candidate) =>
+      candidate.id === assignedTicketIds[index] && candidate.ticket_type === item.draft.ticket_type
+    );
+    if (!ticket) return { ...item, update: undefined, manuallyAssigned: false };
+    if (ticket.id === item.update?.ticket.id) return item;
+    return { ...item, update: proposeScanUpdate(ticket, item.draft), manuallyAssigned: true };
+  });
 
   const toggleSelect = (index: number) => {
     setSelectedIndices((prev) => {
@@ -101,18 +132,22 @@ function ScanReviewDialog({
     });
   };
 
-  const handleFieldChange = (index: number, field: keyof TravelDocumentDraft, value: unknown) => {
-    setEditedDrafts((prev) => {
-      const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
-      return updated;
+  const toggleApplyFields = (index: number) => {
+    setApplyFieldIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
     });
   };
 
-  const handleTypeChange = (index: number, newType: TicketType) => {
-    setEditedDrafts((prev) => {
+  const handleFieldChange = (index: number, field: keyof TravelDocumentDraft, value: unknown) => {
+    setEditedItems((prev) => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], ticket_type: newType };
+      updated[index] = { ...updated[index], draft: { ...updated[index].draft, [field]: value } };
       return updated;
     });
   };
@@ -129,21 +164,39 @@ function ScanReviewDialog({
     const saved = new Set<number>();
     try {
       for (const index of toConfirm) {
-        await onConfirmDraft(editedDrafts[index], uploadId);
+        await onConfirmDraft(reviewItems[index], uploadId, applyFieldIndices.has(index));
         saved.add(index);
       }
       onClose();
     } catch (err: unknown) {
-      const remainingIndices = editedDrafts.map((_, index) => index).filter((index) => !saved.has(index));
-      setEditedDrafts(remainingIndices.map((index) => editedDrafts[index]));
+      const remainingIndices = editedItems.map((_, index) => index).filter((index) => !saved.has(index));
+      setEditedItems(remainingIndices.map((index) => editedItems[index]));
+      setAssignedTicketIds(remainingIndices.map((index) => assignedTicketIds[index]));
       setSelectedIndices(new Set(remainingIndices.flatMap((index, nextIndex) =>
         selectedIndices.has(index) ? [nextIndex] : []
+      )));
+      setApplyFieldIndices(new Set(remainingIndices.flatMap((index, nextIndex) =>
+        applyFieldIndices.has(index) ? [nextIndex] : []
       )));
       setErrorMsg(err instanceof Error ? err.message : t('wallet.err_import_drafts'));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const selectedUpdates = [...selectedIndices].filter((index) => reviewItems[index]?.update).length;
+  const selectedFieldUpdates = [...selectedIndices].filter((index) =>
+    reviewItems[index]?.update?.preview.length && applyFieldIndices.has(index)
+  ).length;
+  const confirmLabel = selectedUpdates === 0
+    ? 'wallet.confirm_and_add_count'
+    : selectedFieldUpdates === 0
+      ? selectedUpdates === selectedIndices.size ? 'wallet.confirm_scan_attachments' : 'wallet.confirm_scan_review'
+      : selectedFieldUpdates !== selectedUpdates
+        ? 'wallet.confirm_scan_review'
+        : selectedUpdates === selectedIndices.size
+          ? 'wallet.confirm_scan_updates'
+          : 'wallet.confirm_scan_changes';
 
   const typeOptions = (Object.keys(TICKET_TYPE_CONFIG) as TicketType[]).map((typeKey) => ({
     value: typeKey,
@@ -174,6 +227,7 @@ function ScanReviewDialog({
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby="wallet-scan-review-title"
       className="paladio-modal-backdrop"
       data-state={dataState}
       style={{
@@ -189,6 +243,9 @@ function ScanReviewDialog({
       }}
       onClick={(e) => {
         if (!isSubmitting && e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (!isSubmitting && e.key === 'Escape') onClose();
       }}
     >
       <div
@@ -221,15 +278,16 @@ function ScanReviewDialog({
           }}
         >
           <div>
-            <h3 className="font-display" style={{ margin: 0, fontSize: '1.2rem', fontFamily: 'var(--font-display, "Jost", sans-serif)', color: 'var(--color-text-main)' }}>
-              {t('wallet.review_scanned_title', { count: editedDrafts.length })}
+            <h3 id="wallet-scan-review-title" className="font-display" style={{ margin: 0, fontSize: '1.2rem', fontFamily: 'var(--font-display, "Jost", sans-serif)', color: 'var(--color-text-main)' }}>
+              {t('wallet.review_scanned_title', { count: editedItems.length })}
             </h3>
             <p className="font-mono text-muted text-xs" style={{ margin: '3px 0 0 0', color: 'var(--color-text-muted)' }}>
-              {t('wallet.review_scanned_subtitle')}
+              {t(reviewItems.some(({ update }) => update) ? 'wallet.review_scan_updates_subtitle' : 'wallet.review_scanned_subtitle')}
             </p>
           </div>
           <button
             type="button"
+            autoFocus
             onClick={onClose}
             disabled={isSubmitting}
             aria-label={t('wallet.discard_scan_aria')}
@@ -303,11 +361,15 @@ function ScanReviewDialog({
             </div>
           )}
 
-          {editedDrafts.map((draft, idx) => {
+          {reviewItems.map(({ draft, update }, idx) => {
             const isSelected = selectedIndices.has(idx);
             const typeConf = TICKET_TYPE_CONFIG[draft.ticket_type] || TICKET_TYPE_CONFIG.other;
             const confidenceMap = draft.field_confidence || {};
             const warnings = draft.warnings || [];
+            const suggestedTicketId = editedItems[idx]?.suggestedTicketId;
+            const suggestedTicket = existingTickets.find((ticket) =>
+              ticket.id === suggestedTicketId && ticket.ticket_type === draft.ticket_type
+            );
 
             return (
               <div
@@ -345,15 +407,52 @@ function ScanReviewDialog({
                     )}
                   </label>
 
-                  <div style={{ width: '150px' }}>
+                  {!update && <div style={{ width: '150px' }}>
                     <CustomSelect<TicketType>
                       value={draft.ticket_type}
-                      onChange={(newT) => handleTypeChange(idx, newT)}
+                      onChange={(newT) => handleFieldChange(idx, 'ticket_type', newT)}
                       options={typeOptions}
                       label={t('wallet.ticket_type_aria')}
                     />
-                  </div>
+                  </div>}
                 </div>
+
+                {allowTicketAssignment && (
+                  <>
+                    {suggestedTicket && (
+                      <p role="note" style={{ margin: 0, fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                        {t('wallet.scan_ai_suggestion', { title: suggestedTicket.title })}
+                      </p>
+                    )}
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px' }}>
+                      <span>{t('wallet.scan_ticket_assignment', { number: idx + 1 })}</span>
+                      <select
+                        aria-label={t('wallet.scan_ticket_assignment', { number: idx + 1 })}
+                        value={assignedTicketIds[idx] ?? ''}
+                        disabled={isSubmitting}
+                        onChange={(event) => {
+                          const ticketId = event.target.value || null;
+                          setAssignedTicketIds((prev) => prev.map((id, index) => index === idx ? ticketId : id));
+                          const ticket = existingTickets.find((candidate) =>
+                            candidate.id === ticketId && candidate.ticket_type === draft.ticket_type
+                          );
+                          setApplyFieldIndices((prev) => {
+                            const next = new Set(prev);
+                            if (ticket && proposeScanUpdate(ticket, draft).preview.length > 0) next.add(idx);
+                            else next.delete(idx);
+                            return next;
+                          });
+                        }}
+                        style={inputStyle}
+                      >
+                        <option value="">{t('wallet.scan_create_new_ticket')}</option>
+                        {existingTickets
+                          .filter((ticket) => ticket.ticket_type === draft.ticket_type)
+                          .map((ticket) => <option key={ticket.id} value={ticket.id}>{ticket.title}</option>)}
+                      </select>
+                    </label>
+                  </>
+                )}
 
                 {/* Warnings banner if any */}
                 {warnings.length > 0 && (
@@ -379,6 +478,38 @@ function ScanReviewDialog({
                   </div>
                 )}
 
+                {update ? (
+                  <div className="text-xs" style={{ overflowWrap: 'anywhere' }}>
+                    <strong>{t('wallet.scan_update_target', { title: update.ticket.title })}</strong>
+                    <p>{[
+                      update.ticket.holder_name,
+                      ticketDateTimeToInput(update.ticket.start_time, update.ticket.start_tz || update.ticket.departure_tz).replace('T', ' '),
+                      ].filter(Boolean).join(' · ')}</p>
+                    {update.preview.length > 0 ? (
+                      <>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={applyFieldIndices.has(idx)}
+                            disabled={isSubmitting}
+                            onChange={() => toggleApplyFields(idx)}
+                            style={{ cursor: 'pointer', accentColor: 'var(--color-accent-primary, #1E3A8A)' }}
+                          />
+                          <span>{t('wallet.scan_apply_fields', { number: idx + 1 })}</span>
+                        </label>
+                        <dl>
+                          {update.preview.map(({ label, value }) => (
+                            <div key={label}>
+                              <dt style={{ fontWeight: 700 }}>{t(label)}</dt>
+                              <dd style={{ margin: '0 0 0.5rem' }}>{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        {!applyFieldIndices.has(idx) && <p>{t('wallet.scan_attach_without_changes')}</p>}
+                      </>
+                    ) : <p>{t('wallet.scan_attach_without_changes')}</p>}
+                  </div>
+                ) : <>
                 {/* Title */}
                 <div>
                   <label style={labelStyle}>{t('wallet.field_title')}</label>
@@ -517,6 +648,7 @@ function ScanReviewDialog({
                     />
                   </div>
                 </div>
+                </>}
               </div>
             );
           })}
@@ -575,7 +707,7 @@ function ScanReviewDialog({
           }}
         >
           <span style={{ fontSize: '11px', color: 'var(--color-text-muted, #64748B)' }}>
-            {t('wallet.drafts_selected_count', { selected: selectedIndices.size, total: editedDrafts.length })}
+            {t('wallet.drafts_selected_count', { selected: selectedIndices.size, total: editedItems.length })}
           </span>
 
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -611,7 +743,7 @@ function ScanReviewDialog({
                 boxShadow: '0 2px 6px rgba(30, 58, 138, 0.25)',
               }}
             >
-              {isSubmitting ? t('wallet.persisting_to_wallet') : t('wallet.confirm_and_add_count', { count: selectedIndices.size })}
+              {isSubmitting ? t('wallet.persisting_to_wallet') : t(confirmLabel, { count: selectedIndices.size })}
             </button>
           </div>
         </div>
