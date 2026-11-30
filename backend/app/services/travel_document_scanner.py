@@ -1518,6 +1518,10 @@ class WalletDraftExtraction(TravelDocumentDraft):
         default_factory=dict,
         description="Metadata for ticket_type: the matching model's fields; a plain object for other types.",
     )
+    # No "EUR" default here: a missing currency must stay None so the warning fires.
+    currency: str | None = Field(
+        None, description="ISO 4217 code of price, e.g. EUR or THB"
+    )
 
 
 class WalletBookingExtraction(BaseModel):

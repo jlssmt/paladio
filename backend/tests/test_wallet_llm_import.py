@@ -220,6 +220,8 @@ async def test_llm_wallet_import_sanitizes_price_and_currency(monkeypatch):
             },
             {"ticket_type": "hotel", "title": "Hotel", "price": 12, "currency": "€"},
             {"ticket_type": "hotel", "title": "Refund", "price": -5, "currency": "EUR"},
+            {"ticket_type": "hotel", "title": "NaN", "price": float("nan")},
+            {"ticket_type": "hotel", "title": "Missing", "price": 3600},
         ]
         return ModelResponse(
             parts=[ToolCallPart(info.output_tools[0].name, {"drafts": drafts})]
@@ -235,9 +237,12 @@ async def test_llm_wallet_import_sanitizes_price_and_currency(monkeypatch):
         (380.5, "EUR"),
         (12, None),
         (None, "EUR"),
+        (None, None),
+        (3600, None),
     ]
     assert drafts[0].warnings == [] and drafts[2].warnings == []
     assert drafts[1].warnings == ["Currency not recognised; check the price"]
+    assert drafts[4].warnings == ["Currency not recognised; check the price"]
 
 
 def test_wallet_output_schema_lists_every_metadata_field():
