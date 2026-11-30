@@ -14,7 +14,7 @@ interface AttractionPassCardProps {
   onEdit?: (ticket: TripTicket) => void;
   onDelete?: (ticketId: string) => void;
   onViewDetail?: (ticket: TripTicket) => void;
-  onAttachFile?: (ticket: TripTicket) => void;
+  onAttachFile?: (ticketId: string, file: File) => Promise<unknown>;
 }
 
 export function AttractionPassCard({
@@ -37,6 +37,7 @@ export function AttractionPassCard({
       onEdit={onEdit}
       onDelete={onDelete}
       onViewDetail={onViewDetail}
+      onAttachFile={onAttachFile}
       stubContent={
         ticket.barcode_value ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
@@ -82,26 +83,6 @@ export function AttractionPassCard({
             >
               {t('wallet.museum_entry_pass')}
             </span>
-            {onAttachFile && (
-              <button
-                type="button"
-                onClick={() => onAttachFile(ticket)}
-                style={{
-                  marginTop: '4px',
-                  background: '#ECFDF5',
-                  border: '1px solid #A7F3D0',
-                  color: '#059669',
-                  borderRadius: '4px',
-                  padding: '3px 6px',
-                  fontSize: '9px',
-                  fontFamily: 'var(--font-mono)',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                {t('wallet.attach_ticket_btn')}
-              </button>
-            )}
           </div>
         )
       }

@@ -16,7 +16,7 @@ interface ScanReviewModalProps {
   drafts: TravelDocumentDraft[];
   uploadId?: string;
   rawTextExcerpt?: string;
-  onConfirmDrafts: (drafts: TravelDocumentDraft[], uploadId?: string) => Promise<void>;
+  onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
 }
 
 export function ScanReviewModal({
@@ -25,7 +25,7 @@ export function ScanReviewModal({
   drafts,
   uploadId,
   rawTextExcerpt,
-  onConfirmDrafts,
+  onConfirmDraft,
 }: ScanReviewModalProps) {
   const isMounted = useIsMounted();
   const [cachedDrafts, setCachedDrafts] = useState<TravelDocumentDraft[]>(drafts);
@@ -54,7 +54,7 @@ export function ScanReviewModal({
       drafts={activeDrafts}
       uploadId={uploadId}
       rawTextExcerpt={rawTextExcerpt}
-      onConfirmDrafts={onConfirmDrafts}
+      onConfirmDraft={onConfirmDraft}
       dataState={dataState}
     />,
     document.body
@@ -66,14 +66,14 @@ function ScanReviewDialog({
   drafts,
   uploadId,
   rawTextExcerpt,
-  onConfirmDrafts,
+  onConfirmDraft,
   dataState,
 }: {
   onClose: () => void;
   drafts: TravelDocumentDraft[];
   uploadId?: string;
   rawTextExcerpt?: string;
-  onConfirmDrafts: (drafts: TravelDocumentDraft[], uploadId?: string) => Promise<void>;
+  onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
   dataState: 'open' | 'closing';
 }) {
   const { t } = useTranslation();
@@ -83,6 +83,7 @@ function ScanReviewDialog({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingUploadId, setPendingUploadId] = useState(uploadId);
 
   const toggleSelect = (index: number) => {
     setSelectedIndices((prev) => {
@@ -113,7 +114,7 @@ function ScanReviewDialog({
   };
 
   const handleConfirm = async () => {
-    const toConfirm = editedDrafts.filter((_, idx) => selectedIndices.has(idx));
+    const toConfirm = [...selectedIndices].sort((a, b) => a - b);
     if (toConfirm.length === 0) {
       setErrorMsg(t('wallet.err_select_draft'));
       return;
@@ -121,10 +122,22 @@ function ScanReviewDialog({
 
     setIsSubmitting(true);
     setErrorMsg(null);
+    const saved = new Set<number>();
+    let nextUploadId = pendingUploadId;
     try {
-      await onConfirmDrafts(toConfirm, uploadId);
+      for (const index of toConfirm) {
+        await onConfirmDraft(editedDrafts[index], nextUploadId);
+        saved.add(index);
+        nextUploadId = undefined;
+      }
       onClose();
     } catch (err: unknown) {
+      setPendingUploadId(nextUploadId);
+      const remainingIndices = editedDrafts.map((_, index) => index).filter((index) => !saved.has(index));
+      setEditedDrafts(remainingIndices.map((index) => editedDrafts[index]));
+      setSelectedIndices(new Set(remainingIndices.flatMap((index, nextIndex) =>
+        selectedIndices.has(index) ? [nextIndex] : []
+      )));
       setErrorMsg(err instanceof Error ? err.message : t('wallet.err_import_drafts'));
     } finally {
       setIsSubmitting(false);
@@ -174,7 +187,7 @@ function ScanReviewDialog({
         padding: '1rem',
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!isSubmitting && e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -217,6 +230,7 @@ function ScanReviewDialog({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             aria-label={t('wallet.discard_scan_aria')}
             style={{
               background: 'var(--color-surface-card)',
@@ -247,6 +261,7 @@ function ScanReviewDialog({
         >
           {errorMsg && (
             <div
+              role="alert"
               style={{
                 background: '#FEF2F2',
                 border: '1px solid #FECACA',
@@ -273,6 +288,7 @@ function ScanReviewDialog({
             return (
               <div
                 key={idx}
+                inert={isSubmitting}
                 style={{
                   background: isSelected ? '#FFFFFF' : 'var(--color-surface-card, #F8FAFC)',
                   border: `1px solid ${isSelected ? typeConf.accentBorder : 'var(--color-border, #E2E8F0)'}`,
@@ -366,16 +382,16 @@ function ScanReviewDialog({
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
                       <label style={labelStyle}>{t('wallet.field_reference_pnr')}</label>
-                      {confidenceMap.booking_reference != null && (
+                      {confidenceMap.reference_code != null && (
                         <span style={{ fontSize: '9px', color: '#059669', fontWeight: 600 }}>
-                          {t('wallet.confidence_pct', { pct: Math.round(confidenceMap.booking_reference * 100) })}
+                          {t('wallet.confidence_pct', { pct: Math.round(confidenceMap.reference_code * 100) })}
                         </span>
                       )}
                     </div>
                     <input
                       type="text"
-                      value={draft.booking_reference || ''}
-                      onChange={(e) => handleFieldChange(idx, 'booking_reference', e.target.value)}
+                      value={draft.reference_code || ''}
+                      onChange={(e) => handleFieldChange(idx, 'reference_code', e.target.value)}
                       style={inputStyle}
                     />
                   </div>

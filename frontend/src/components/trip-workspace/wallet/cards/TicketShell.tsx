@@ -6,6 +6,7 @@ import { TICKET_TYPE_CONFIG, STATUS_BADGE_CONFIG } from '@/lib/wallet/ticketType
 import { LockIcon, SearchIcon, EditIcon, TrashIcon } from '@/components/icons';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
+import { TicketAttachments } from '../parts/TicketAttachments';
 
 interface TicketShellProps {
   ticket: TripTicket;
@@ -14,6 +15,7 @@ interface TicketShellProps {
   onEdit?: (ticket: TripTicket) => void;
   onDelete?: (ticketId: string) => void;
   onViewDetail?: (ticket: TripTicket) => void;
+  onAttachFile?: (ticketId: string, file: File) => Promise<unknown>;
 }
 
 export function TicketShell({
@@ -23,6 +25,7 @@ export function TicketShell({
   onEdit,
   onDelete,
   onViewDetail,
+  onAttachFile,
 }: TicketShellProps) {
   const { t } = useTranslation();
   const [showMenu, setShowMenu] = useState(false);
@@ -339,6 +342,7 @@ export function TicketShell({
         }}
       >
         {stubContent}
+        {onAttachFile && <TicketAttachments ticket={ticket} onAttachFile={onAttachFile} />}
       </div>
     </article>
   );

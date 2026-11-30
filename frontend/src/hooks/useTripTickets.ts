@@ -263,6 +263,18 @@ export function useTripTickets(tripId: string) {
     [tripId, tickets]
   );
 
+  const attachFile = useCallback(async (ticketId: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const attachment = await apiFetch<TicketAttachment>(`/trips/${tripId}/tickets/${ticketId}/attachments`, {
+      method: 'POST',
+      body: formData,
+    });
+    setTickets((prev) => prev.map((ticket) => ticket.id === ticketId
+      ? { ...ticket, attachments: [...(ticket.attachments ?? []), attachment] }
+      : ticket));
+  }, [tripId]);
+
   const syncFromItinerary = useCallback(async () => {
     try {
       const res = await apiFetch<{
@@ -345,6 +357,7 @@ export function useTripTickets(tripId: string) {
     createTicket,
     updateTicket,
     deleteTicket,
+    attachFile,
     syncFromItinerary,
     syncItinerary: syncFromItinerary,
     scanDocument,

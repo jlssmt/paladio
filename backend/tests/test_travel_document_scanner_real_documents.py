@@ -1,10 +1,77 @@
-import pytest
+from io import BytesIO
 from pathlib import Path
-from httpx import AsyncClient
 
-from app.services.travel_document_scanner import scan_travel_document
+import numpy as np
+import pytest
+import zxingcpp
+from httpx import AsyncClient
+from PIL import Image
+
+from app.services import travel_document_scanner as scanner
+from app.services.travel_document_scanner import (
+    classify_text_document,
+    scan_travel_document,
+)
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "travel_documents"
+
+
+@pytest.mark.asyncio
+async def test_flixbus_pdf_with_vector_barcode():
+    pdf = FIXTURES_DIR / "boarding_passes" / "flixbus_de_synthetic.pdf"
+    (draft,), _ = await scan_travel_document(pdf.read_bytes(), pdf.name)
+
+    assert draft.ticket_type == "transit"
+    assert draft.title == "FlixBus: Berlin (ZOB) → Hamburg (ZOB)"
+    assert draft.metadata["origin_station"] == "Berlin (ZOB)"
+    assert draft.metadata["destination_station"] == "Hamburg (ZOB)"
+    assert draft.start_time == "2026-03-20T23:45:00"
+    assert draft.end_time == "2026-03-21T03:05:00"
+    assert draft.reference_code == "3047261589"
+    assert draft.barcode_format == "qr"
+    assert draft.barcode_value == "FLIXBUS-TEST-3047261589"
+
+
+def test_flixbus_labeled_schedule_without_barcode():
+    draft = classify_text_document(
+        """FlixBus | Deine Fahrkarte
+Deine Fahrt
+Freitag, 20. März
+Abfahrt: Berlin (ZOB)
+23:45 Uhr
+Ankunft: 03:05 Uhr
+Hamburg (ZOB)
+""",
+        trip_start_year=2027,
+    )
+    assert draft.title == "FlixBus: Berlin (ZOB) → Hamburg (ZOB)"
+    assert draft.start_time == "2027-03-20T23:45:00"
+    assert draft.end_time == "2027-03-21T03:05:00"
+    assert draft.barcode_value is None
+
+
+@pytest.mark.asyncio
+async def test_text_pdf_reads_vector_barcode_from_render(monkeypatch):
+    qr = zxingcpp.create_barcode("CODE-1", zxingcpp.BarcodeFormat.QRCode)
+    buf = BytesIO()
+    Image.fromarray(np.array(zxingcpp.write_barcode_to_image(qr))).save(buf, "PNG")
+    monkeypatch.setattr(
+        scanner,
+        "extract_text_from_pdf",
+        lambda content: (
+            "Hotel Example\nBooking reference ABC123\nCheck-in 12.05.2026",
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        scanner, "render_pdf_to_images", lambda content, max_pages=3: [buf.getvalue()]
+    )
+
+    (draft,), _ = await scanner.scan_travel_document(b"%PDF", "ticket.pdf")
+
+    assert draft.provider != "FlixBus"
+    assert draft.barcode_value == "CODE-1"
+    assert draft.barcode_format == "qr"
 
 
 @pytest.mark.asyncio

@@ -79,25 +79,23 @@ async def check_trip_access(
     return trip, user_role
 
 
+def serialize_attachment(
+    attachment: TripTicketAttachmentModel,
+) -> TripTicketAttachmentResponse:
+    return TripTicketAttachmentResponse(
+        id=attachment.id,
+        ticket_id=attachment.ticket_id,
+        filename=attachment.filename,
+        mime_type=attachment.mime_type,
+        size_bytes=attachment.size_bytes,
+        sha256=attachment.sha256,
+        created_at=(attachment.created_at or datetime.now(timezone.utc)).isoformat(),
+    )
+
+
 def serialize_ticket_model(ticket: TripTicketModel) -> TripTicketResponse:
     decrypted_access_code = decrypt_wallet_secret(ticket.access_code)
     decrypted_barcode = decrypt_wallet_secret(ticket.barcode_value)
-
-    attachments_resp = [
-        TripTicketAttachmentResponse(
-            id=a.id,
-            ticket_id=a.ticket_id,
-            filename=a.filename,
-            mime_type=a.mime_type,
-            size_bytes=a.size_bytes,
-            sha256=a.sha256,
-            created_at=a.created_at.isoformat()
-            if a.created_at
-            else datetime.now(timezone.utc).isoformat(),
-        )
-        for a in (ticket.attachments or [])
-    ]
-
     return TripTicketResponse(
         id=ticket.id,
         trip_id=ticket.trip_id,
@@ -134,7 +132,7 @@ def serialize_ticket_model(ticket: TripTicketModel) -> TripTicketResponse:
         updated_at=ticket.updated_at.isoformat()
         if ticket.updated_at
         else datetime.now(timezone.utc).isoformat(),
-        attachments=attachments_resp,
+        attachments=[serialize_attachment(a) for a in (ticket.attachments or [])],
     )
 
 
@@ -179,13 +177,17 @@ async def get_ticket(
     ticket_id: str,
     user: UserModel | None,
     session: AsyncSession,
+    *,
+    require_write: bool = False,
 ) -> TripTicketResponse:
-    await check_trip_access(trip_id, user, session, require_write=False)
+    await check_trip_access(trip_id, user, session, require_write=require_write)
 
     stmt = select(TripTicketModel).where(
         TripTicketModel.id == ticket_id,
         TripTicketModel.trip_id == trip_id,
     )
+    if require_write:
+        stmt = stmt.with_for_update()
     res = await session.execute(stmt)
     ticket = res.scalar_one_or_none()
     if not ticket:
@@ -249,13 +251,20 @@ async def create_ticket(
         pinned=data.pinned,
     )
     session.add(new_ticket)
-    await session.commit()
-    await session.refresh(new_ticket)
-
-    # If upload_id was passed, promote temporary upload
     if data.upload_id:
-        await promote_temp_upload(data.upload_id, new_ticket.id, session)
-        await session.refresh(new_ticket)
+        attachment = await promote_temp_upload(
+            data.upload_id, trip_id, user.id if user else None, new_ticket.id, session
+        )
+        if attachment is None:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Scan upload unavailable. Scan the original file again before saving.",
+            )
+    else:
+        await session.commit()
+    await session.refresh(new_ticket)
+    response = serialize_ticket_model(new_ticket)
 
     await TasteService.on_ticket_created(
         session=session,
@@ -265,7 +274,7 @@ async def create_ticket(
         attribute_to_all_participants=not bool(data.holder_user_id),
     )
 
-    return serialize_ticket_model(new_ticket)
+    return response
 
 
 async def update_ticket(
@@ -372,9 +381,13 @@ async def delete_ticket(
 ) -> bool:
     await check_trip_access(trip_id, user, session, require_write=True)
 
-    stmt = select(TripTicketModel).where(
-        TripTicketModel.id == ticket_id,
-        TripTicketModel.trip_id == trip_id,
+    stmt = (
+        select(TripTicketModel)
+        .where(
+            TripTicketModel.id == ticket_id,
+            TripTicketModel.trip_id == trip_id,
+        )
+        .with_for_update()
     )
     res = await session.execute(stmt)
     ticket = res.scalar_one_or_none()

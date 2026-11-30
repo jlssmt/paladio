@@ -1,12 +1,15 @@
 import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.wallet_encryption import decrypt_wallet_secret
-from app.db.models import TripTicketModel
+from app.db.models import TripParticipantModel, TripTicketModel, UserModel
 from app.services.travel_document_scanner import parse_iata_bcbp
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.mark.asyncio
@@ -166,6 +169,89 @@ async def test_wallet_tickets_crud_and_auth(
         f"/api/trips/{trip_id}/tickets/{ticket_id}", headers=headers_b
     )
     assert bob_get_res.status_code in (403, 404)
+
+    # Existing-ticket upload needs both write access and access to the ticket.
+    pdf = (
+        Path(__file__).parent
+        / "fixtures/travel_documents/boarding_passes/flixbus_de_synthetic.pdf"
+    )
+    original = pdf.read_bytes()
+    attachments_url = f"/api/trips/{trip_id}/tickets/{ticket_id}/attachments"
+    upload = {"file": (pdf.name, original, "application/octet-stream")}
+    bob = (
+        await db_session.execute(
+            select(UserModel).where(UserModel.username == f"bob_{uid}")
+        )
+    ).scalar_one()
+    participant = TripParticipantModel(
+        id=str(uuid.uuid4()), trip_id=trip_id, user_id=bob.id, name="Bob", role="viewer"
+    )
+    db_session.add(participant)
+    await db_session.commit()
+    assert (
+        await async_client.post(attachments_url, files=upload, headers=headers_b)
+    ).status_code == 403
+    participant.role = "traveler"
+    await db_session.commit()
+    assert (
+        await async_client.post(attachments_url, files=upload, headers=headers_b)
+    ).status_code == 404
+    assert (
+        await async_client.post(
+            attachments_url,
+            files={"file": ("fake.pdf", b"\x80\x81 not a PDF", "application/pdf")},
+            headers=headers_a,
+        )
+    ).status_code == 415
+    assert (
+        await async_client.post(
+            attachments_url,
+            files={
+                "file": (
+                    "too-big.pdf",
+                    b"%PDF" + b"0" * (10 * 1024 * 1024),
+                    "application/pdf",
+                )
+            },
+            headers=headers_a,
+        )
+    ).status_code == 413
+    attached = await async_client.post(attachments_url, files=upload, headers=headers_a)
+    assert attached.status_code == 201
+    assert attached.json()["mime_type"] == "application/pdf"
+    downloaded = await async_client.get(
+        f"{attachments_url}/{attached.json()['id']}", headers=headers_a
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == original
+
+    # A collaborator may create tickets, but cannot claim the owner's staged scan.
+    scan = await async_client.post(
+        f"/api/trips/{trip_id}/tickets/scan", files=upload, headers=headers_a
+    )
+    assert scan.status_code == 200
+    payload = {
+        **scan.json()["drafts"][0],
+        "upload_id": scan.json()["upload_id"],
+        "source": "scan",
+    }
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+    assert (
+        await async_client.post(tickets_url, json=payload, headers=headers_b)
+    ).status_code == 404
+    confirmed = await async_client.post(tickets_url, json=payload, headers=headers_a)
+    assert confirmed.status_code == 201
+    saved = confirmed.json()
+    assert saved["metadata"]["destination_station"] == "Hamburg (ZOB)"
+    assert saved["barcode_value"] == "FLIXBUS-TEST-3047261589"
+    assert len(saved["attachments"]) == 1
+    original_url = (
+        f"{tickets_url}/{saved['id']}/attachments/{saved['attachments'][0]['id']}"
+    )
+    assert (await async_client.get(original_url, headers=headers_a)).content == original
+    assert (
+        await async_client.post(tickets_url, json=payload, headers=headers_a)
+    ).status_code == 404
 
     # 6. Ticket Update:
     update_res = await async_client.post(
@@ -427,11 +513,26 @@ async def test_wallet_storage_blocks_dot_wipe_and_meta_collision(tmp_path, monke
         content=b"PDF_BYTES",
         filename="meta.json",
         mime_type="application/pdf\nforged_filename.txt",
+        trip_id="trip-a",
+        uploader_id="owner-a",
     )
-    loaded = await wallet_storage.get_temp_upload(upload_id)
+    assert await wallet_storage.get_temp_upload(upload_id, "trip-b", "owner-a") is None
+    assert await wallet_storage.get_temp_upload(upload_id, "trip-a", "owner-b") is None
+    loaded = await wallet_storage.get_temp_upload(upload_id, "trip-a", "owner-a")
     assert loaded is not None
     content, safe_name, clean_mime = loaded
     assert content == b"PDF_BYTES"
     assert safe_name == "upload.bin"
     assert "\n" not in clean_mime
     assert "\r" not in clean_mime
+
+    session = Mock(spec=AsyncSession)
+    session.commit = AsyncMock(side_effect=RuntimeError("commit interrupted"))
+    with pytest.raises(RuntimeError, match="commit interrupted"):
+        await wallet_storage.promote_temp_upload(
+            upload_id, "trip-a", "owner-a", "ticket", session
+        )
+    assert (
+        await wallet_storage.get_temp_upload(upload_id, "trip-a", "owner-a") == loaded
+    )
+    assert not any((base / "ticket").iterdir())
