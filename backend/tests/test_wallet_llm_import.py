@@ -134,3 +134,75 @@ async def test_llm_pdf_import_reads_vector_barcode_from_rendered_page(monkeypatc
     )
 
     assert [(d.barcode_value, d.barcode_format) for d in drafts] == [("PNR-42", "qr")]
+
+
+async def test_llm_wallet_import_localizes_naive_times_from_airport_zones(monkeypatch):
+    def extract(messages, info):
+        draft = {
+            "ticket_type": "flight",
+            "title": "FRA → MCT",
+            "start_time": "2026-12-03T18:40:00",
+            "end_time": "2026-12-04T05:55:00",
+            "metadata": {"origin_iata": "FRA", "destination_iata": "MCT"},
+        }
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"drafts": [draft]})]
+        )
+
+    monkeypatch.setattr(
+        LLMService, "get_model_async", AsyncMock(return_value=FunctionModel(extract))
+    )
+
+    drafts = await scanner._extract_wallet_bookings("FRA-MCT", 2026, AsyncMock())
+
+    (draft,) = drafts
+    assert draft.start_tz == "Europe/Berlin"
+    assert draft.end_tz == "Asia/Muscat"
+    assert draft.start_time == "2026-12-03T18:40:00+01:00"
+    assert draft.end_time == "2026-12-04T05:55:00+04:00"
+
+
+async def test_llm_wallet_import_keeps_offsets_invalid_zones_and_dates(monkeypatch):
+    def extract(messages, info):
+        drafts = [
+            {
+                "ticket_type": "hotel",
+                "title": "Hotel with offset",
+                "start_time": "2026-12-03T18:40:00+01:00",
+                "start_tz": "Europe/Berlin",
+            },
+            {
+                "ticket_type": "other",
+                "title": "Unknown zone",
+                "start_time": "2026-12-03T18:40:00",
+                "start_tz": "Mars/Olympus",
+            },
+            {
+                "ticket_type": "hotel",
+                "title": "Date only",
+                "end_time": "2026-12-04",
+                "end_tz": "Europe/Berlin",
+            },
+            {
+                "ticket_type": "hotel",
+                "title": "Unparseable",
+                "start_time": "soon",
+                "start_tz": "Europe/Berlin",
+            },
+        ]
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"drafts": drafts})]
+        )
+
+    monkeypatch.setattr(
+        LLMService, "get_model_async", AsyncMock(return_value=FunctionModel(extract))
+    )
+
+    drafts = await scanner._extract_wallet_bookings("hotels", 2026, AsyncMock())
+
+    assert [(d.start_time, d.start_tz, d.end_time, d.end_tz) for d in drafts] == [
+        ("2026-12-03T18:40:00+01:00", "Europe/Berlin", None, None),
+        ("2026-12-03T18:40:00", "Mars/Olympus", None, None),
+        (None, None, "2026-12-04", "Europe/Berlin"),
+        ("soon", "Europe/Berlin", None, None),
+    ]

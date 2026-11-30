@@ -7,9 +7,10 @@ import re
 import subprocess
 import tempfile
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel
 from pypdf import PdfReader
@@ -1502,6 +1503,37 @@ class WalletBookingExtraction(BaseModel):
     drafts: list[TravelDocumentDraft]
 
 
+def _localize_wallet_drafts(drafts: list[TravelDocumentDraft]) -> None:
+    for draft in drafts:
+        if draft.ticket_type == "flight":
+            draft.start_tz = draft.start_tz or _airport_zone(
+                draft.metadata.get("origin_iata")
+            )
+            draft.end_tz = draft.end_tz or _airport_zone(
+                draft.metadata.get("destination_iata")
+            )
+        draft.start_time = _with_zone_offset(draft.start_time, draft.start_tz)
+        draft.end_time = _with_zone_offset(draft.end_time, draft.end_tz)
+
+
+def _airport_zone(iata: Any) -> str | None:
+    airport = get_airport_service().get_airport(iata) if isinstance(iata, str) else None
+    return airport.timezone if airport else None
+
+
+def _with_zone_offset(value: str | None, zone: str | None) -> str | None:
+    # Date-only values (<= 10 chars) have no time part to localize.
+    if not value or not zone or len(value) <= 10:
+        return value
+    try:
+        moment = datetime.fromisoformat(value)
+        if moment.tzinfo is not None:
+            return value
+        return moment.replace(tzinfo=ZoneInfo(zone)).isoformat()
+    except (ValueError, ZoneInfoNotFoundError):
+        return value
+
+
 async def _extract_wallet_bookings(
     text: str,
     trip_start_year: int,
@@ -1528,7 +1560,10 @@ async def _extract_wallet_bookings(
             "destination_iata, origin_city and destination_city as flight metadata keys. "
             "Use address for a hotel's address and venue for an attraction's venue in metadata. "
             "Use ISO 8601 local dates or datetimes; distinguish departure from arrival "
-            "and check-in from check-out. If a date omits its year, use the trip year "
+            "and check-in from check-out. Fill start_tz and end_tz with IANA time zone "
+            "names (e.g. Europe/Berlin) when the document's locations make them clear, "
+            "and keep start and end times as local wall times at those places. "
+            "If a date omits its year, use the trip year "
             f"{trip_start_year}. Leave unknown fields empty and don't invent barcodes."
         ),
         session=session,
@@ -1539,6 +1574,7 @@ async def _extract_wallet_bookings(
         )
     if not result.drafts:
         raise ValueError("No travel bookings were found in the document.")
+    _localize_wallet_drafts(result.drafts)
 
     for draft in result.drafts:
         draft.barcode_value = None
