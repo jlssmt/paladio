@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -88,6 +88,11 @@ class TripTicketAttachmentResponse(BaseModel):
     created_at: str
 
 
+def _comparable(dt: datetime) -> datetime:
+    # Wallet imports can mix offset-aware and naive times; compare naive ones as UTC.
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 class TripTicketBase(BaseModel):
     ticket_type: TicketType = "other"
     title: str = Field(..., max_length=200)
@@ -127,7 +132,11 @@ class TripTicketBase(BaseModel):
 
     @model_validator(mode="after")
     def validate_times_and_metadata(self) -> "TripTicketBase":
-        if self.start_time and self.end_time and self.end_time < self.start_time:
+        if (
+            self.start_time
+            and self.end_time
+            and _comparable(self.end_time) < _comparable(self.start_time)
+        ):
             raise ValueError("end_time must be greater than or equal to start_time")
         try:
             self.metadata = validate_type_metadata(self.ticket_type, self.metadata)
@@ -177,7 +186,11 @@ class TripTicketUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_times(self) -> "TripTicketUpdate":
-        if self.start_time and self.end_time and self.end_time < self.start_time:
+        if (
+            self.start_time
+            and self.end_time
+            and _comparable(self.end_time) < _comparable(self.start_time)
+        ):
             raise ValueError("end_time must be greater than or equal to start_time")
         return self
 
