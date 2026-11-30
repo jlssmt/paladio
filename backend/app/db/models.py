@@ -836,6 +836,13 @@ class TripTicketModel(Base):
     location_or_venue = Column(String(300), nullable=True)
     price = Column(Numeric(12, 2), nullable=True)
     currency = Column(String(3), nullable=True, default="EUR")
+    expense_id = Column(
+        String,
+        ForeignKey(
+            "trip_expenses.id", name="fk_trip_tickets_expense_id", ondelete="SET NULL"
+        ),
+        index=True,
+    )
     status = Column(String, nullable=False, default="planned")
     access_code = Column(Text, nullable=True)
     barcode_value = Column(Text, nullable=True)

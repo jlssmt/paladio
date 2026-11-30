@@ -7,7 +7,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 
 export interface DisplayExpenseItem {
   id: string;
-  source: 'logged' | 'itinerary';
+  source: 'logged' | 'itinerary' | 'wallet';
   title: string;
   category: string;
   amount: number;
@@ -46,7 +46,9 @@ export function ExpenseRow({
   const intlLocale = locale === 'en' ? 'en-US' : locale;
   const meta = getCostCategoryMeta(item.category);
   const Icon = meta.icon;
-  const isUnfinished = item.isUnfinished || !item.payerId || item.source === 'itinerary';
+  const isWallet = item.source === 'wallet';
+  const canAssignWallet = isWallet && item.amount > 0;
+  const isUnfinished = !isWallet && (item.isUnfinished || !item.payerId || item.source === 'itinerary');
   const currency = item.currency || 'EUR';
   const viewCurrency = activeCurrency || 'EUR';
   const activeCurInfo = getCurrencyInfo(viewCurrency);
@@ -104,7 +106,7 @@ export function ExpenseRow({
               {item.title}
             </span>
 
-            {isSingleTraveler ? (
+            {isSingleTraveler || isWallet ? (
               isUnfinished ? (
                 <span
                   style={{
@@ -186,7 +188,13 @@ export function ExpenseRow({
               flexWrap: 'wrap',
             }}
           >
-            {isSingleTraveler ? (
+            {isWallet ? (
+              canAssignWallet && (
+                <span style={{ color: 'var(--color-accent-secondary)' }}>
+                  {t('costs.wallet_needs_assignment')}
+                </span>
+              )
+            ) : isSingleTraveler ? (
               !isUnfinished ? (
                 <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>{t('costs.status_paid')}</span>
               ) : (
@@ -260,7 +268,7 @@ export function ExpenseRow({
 
         {/* Action icons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {isSingleTraveler ? (
+          {isSingleTraveler && !isWallet ? (
             <>
               {isUnfinished && (onMarkPaid || onClaim) && (
                 <button
@@ -307,7 +315,7 @@ export function ExpenseRow({
               )}
             </>
           ) : (
-            isUnfinished &&
+            (canAssignWallet || isUnfinished) &&
             onClaim && (
               <button
                 type="button"
@@ -331,7 +339,7 @@ export function ExpenseRow({
             )
           )}
 
-          {onEdit && (isSingleTraveler || item.source === 'logged') && (
+          {onEdit && !isWallet && (isSingleTraveler || item.source === 'logged') && (
             <button
               type="button"
               onClick={() => onEdit(item)}

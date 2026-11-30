@@ -48,6 +48,7 @@ export interface TripTicket {
   location_or_venue?: string | null;
   price?: number | null;
   currency?: string | null;
+  expense_id?: string | null;
   status: TicketStatus;
   access_code?: string | null;
   barcode_value?: string | null;
@@ -335,6 +336,10 @@ export function useTripTickets(tripId: string) {
     [tripId]
   );
 
+  const setTicketExpenseLink = (ticketId: string, expenseId: string) => {
+    setTickets((prev) => prev.map((ticket) => ticket.id === ticketId ? { ...ticket, expense_id: expenseId } : ticket));
+  };
+
   return {
     tickets,
     suggestions,
@@ -344,6 +349,7 @@ export function useTripTickets(tripId: string) {
     fetchTickets,
     createTicket,
     updateTicket,
+    setTicketExpenseLink,
     deleteTicket,
     syncFromItinerary,
     syncItinerary: syncFromItinerary,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import TripAccessLevel, assert_trip_access
 from app.db.models import TripExpenseModel, TripParticipantModel, UserModel
 from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.wallet.service import get_ticket_model
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +111,32 @@ class ExpenseService:
         splits: Optional[list[dict[str, Any]]] = None,
         excluded_participant_ids: Optional[list[str]] = None,
         expense_date: Optional[str] = None,
+        wallet_ticket_id: str | None = None,
     ) -> TripExpenseModel:
         await assert_trip_access(user, trip_id, TripAccessLevel.EDITOR, session)
+
+        ticket = None
+        if wallet_ticket_id is not None:
+            ticket = await get_ticket_model(
+                trip_id, wallet_ticket_id, user, session, for_update=True
+            )
+            if ticket.expense_id:
+                linked = await session.get(TripExpenseModel, ticket.expense_id)
+                if linked and linked.trip_id == trip_id:
+                    return linked
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Wallet expense is unavailable.",
+                )
+            if (
+                ticket.price is None
+                or not math.isfinite(amount)
+                or round(amount, 2) <= 0
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A priced ticket and positive expense amount are required.",
+                )
 
         # Validate payer
         p_res = await session.execute(
@@ -131,6 +157,32 @@ class ExpenseService:
             select(TripParticipantModel).where(TripParticipantModel.trip_id == trip_id)
         )
         all_participants = list(parts_res.scalars().all())
+
+        if ticket is not None:
+            if split_type not in ("equal", "custom") or not splits:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Choose a wallet expense split.",
+                )
+            participant_ids = {p.id for p in all_participants}
+            split_ids = {split["participant_id"] for split in splits}
+            if not split_ids <= participant_ids or len(split_ids) != len(splits):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid wallet expense participants.",
+                )
+            if split_type == "equal":
+                excluded_participant_ids = list(participant_ids - split_ids)
+            else:
+                shares = [split["amount"] for split in splits]
+                if (
+                    any(not math.isfinite(share) or share <= 0 for share in shares)
+                    or abs(sum(shares) - amount) > 0.05
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid wallet expense amounts.",
+                    )
 
         computed_splits = _compute_splits(
             amount=amount,
@@ -155,6 +207,9 @@ class ExpenseService:
             or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         )
         session.add(new_expense)
+        if ticket is not None:
+            await session.flush()
+            ticket.expense_id = new_expense.id
         await session.commit()
         await session.refresh(new_expense)
         return new_expense

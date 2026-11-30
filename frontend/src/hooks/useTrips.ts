@@ -120,6 +120,19 @@ export interface Trip {
   revision?: number;
 }
 
+export async function getTripExpenses(tripId: string): Promise<TripExpense[]> {
+  try {
+    const expenses = await apiFetch<TripExpense[]>(`/trips/${tripId}/expenses`);
+    void saveOfflineExpenses(tripId, expenses);
+    return expenses;
+  } catch (e) {
+    const cached = await getOfflineExpenses(tripId);
+    if (cached) return cached.expenses;
+    console.error("Failed to get expenses", e);
+    return [];
+  }
+}
+
 export function useTrips() {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loading, setLoading] = useState(true);
@@ -296,19 +309,6 @@ export function useTrips() {
     }
   };
 
-  const getTripExpenses = useCallback(async (tripId: string) => {
-    try {
-      const expenses = await apiFetch<TripExpense[]>(`/trips/${tripId}/expenses`);
-      void saveOfflineExpenses(tripId, expenses);
-      return expenses;
-    } catch (e) {
-      const cached = await getOfflineExpenses(tripId);
-      if (cached) return cached.expenses;
-      console.error("Failed to get expenses", e);
-      return [];
-    }
-  }, []);
-
   const addTripExpense = useCallback(async (
     tripId: string,
     data: {
@@ -320,6 +320,7 @@ export function useTrips() {
       split_type?: string;
       splits?: ExpenseSplit[];
       expense_date?: string;
+      wallet_ticket_id?: string;
     }
   ) => {
     return await apiFetch<TripExpense>(`/trips/${tripId}/expenses`, {

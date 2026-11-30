@@ -118,11 +118,10 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
   };
 
   const handleSaveForm = async (data: Record<string, unknown>) => {
-    if (editingTicket) {
-      await updateTicket(editingTicket.id, data as unknown as TripTicketUpdateInput);
-    } else {
-      await createTicket(data as unknown as TripTicketCreateInput);
-    }
+    const saved = editingTicket
+      ? await updateTicket(editingTicket.id, data as TripTicketUpdateInput)
+      : await createTicket(data as TripTicketCreateInput);
+    if (!saved) throw new Error(t('wallet.err_save_ticket'));
   };
 
   const handleConfirmScanDrafts = async (drafts: TravelDocumentDraft[], uploadId?: string) => {
@@ -602,6 +601,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
 
       {/* Modals */}
       <TicketFormModal
+        tripId={tripId}
         isOpen={isFormModalOpen}
         onClose={() => setIsFormModalOpen(false)}
         onSubmit={handleSaveForm}

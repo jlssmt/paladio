@@ -1356,6 +1356,7 @@
     "mode_pace_title": "Tägliche Ausgabengeschwindigkeit & Budgetpuffer anzeigen",
     "n_logged": "{count} erfasst",
     "needs_payer": "ZAHLER FEHLT",
+    "wallet_needs_assignment": "Wallet · Zahler und Aufteilung fehlen",
     "no_category_costs": "// NOCH KEINE KATEGORIEKOSTEN ERFASST",
     "no_date_label": "Kein Datum",
     "no_date_upper": "KEIN DATUM",

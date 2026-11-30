@@ -102,6 +102,7 @@ class TripPackager:
                 "location_or_venue": t.location_or_venue,
                 "price": float(t.price) if t.price is not None else None,
                 "currency": t.currency,
+                "expense_id": t.expense_id,
                 "status": t.status,
                 "access_code": t.access_code,
                 "barcode_value": t.barcode_value,
