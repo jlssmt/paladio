@@ -4,7 +4,7 @@ import React from 'react';
 import { TripTicket } from '@/hooks/useTripTickets';
 import { TicketShell } from './TicketShell';
 import { CodeRenderer } from '../codes/CodeRenderer';
-import { TransitIcon, PaperclipIcon, ChevronRightIcon } from '@/components/icons';
+import { TransitIcon, ChevronRightIcon } from '@/components/icons';
 import { formatTicketDateTime } from '@/lib/wallet/format';
 import { useTranslation } from '@/hooks/useTranslation';
 
@@ -13,7 +13,7 @@ interface TransitTicketCardProps {
   onEdit?: (ticket: TripTicket) => void;
   onDelete?: (ticketId: string) => void;
   onViewDetail?: (ticket: TripTicket) => void;
-  onAttachFile?: (ticket: TripTicket) => void;
+  onAttachFile?: (ticketId: string, file: File) => Promise<unknown>;
 }
 
 export function TransitTicketCard({
@@ -40,6 +40,7 @@ export function TransitTicketCard({
       onEdit={onEdit}
       onDelete={onDelete}
       onViewDetail={onViewDetail}
+      onAttachFile={onAttachFile}
       stubContent={
         ticket.barcode_value ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
@@ -89,26 +90,6 @@ export function TransitTicketCard({
               <span className="font-mono" style={{ fontSize: '9px', color: 'var(--color-text-muted, #64748B)' }}>
                 {lineOrTrain}
               </span>
-            )}
-            {onAttachFile && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAttachFile(ticket);
-                }}
-                className="font-mono hover:underline"
-                style={{
-                  fontSize: '9px',
-                  color: '#7C3AED',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  marginTop: '4px',
-                }}
-              >
-                {t('wallet.attach_ticket_btn')}
-              </button>
             )}
           </div>
         )
@@ -260,13 +241,6 @@ export function TransitTicketCard({
         </div>
       </div>
 
-      {/* Attachment indicator if present */}
-      {ticket.attachments && ticket.attachments.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>
-          <PaperclipIcon size={12} color="var(--color-text-muted, #64748B)" />
-          <span className="font-mono">{t('wallet.attached_doc_available')}</span>
-        </div>
-      )}
     </TicketShell>
   );
 }

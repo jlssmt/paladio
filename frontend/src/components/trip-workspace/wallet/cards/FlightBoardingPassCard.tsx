@@ -14,7 +14,7 @@ interface FlightBoardingPassCardProps {
   onEdit?: (ticket: TripTicket) => void;
   onDelete?: (ticketId: string) => void;
   onViewDetail?: (ticket: TripTicket) => void;
-  onAttachFile?: (ticket: TripTicket) => void;
+  onAttachFile?: (ticketId: string, file: File) => Promise<unknown>;
 }
 
 export function FlightBoardingPassCard({
@@ -42,6 +42,7 @@ export function FlightBoardingPassCard({
       onEdit={onEdit}
       onDelete={onDelete}
       onViewDetail={onViewDetail}
+      onAttachFile={onAttachFile}
       stubContent={
         ticket.barcode_value ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
@@ -87,26 +88,6 @@ export function FlightBoardingPassCard({
             >
               {t('wallet.no_boarding_pass')}
             </span>
-            {onAttachFile && (
-              <button
-                type="button"
-                onClick={() => onAttachFile(ticket)}
-                style={{
-                  marginTop: '4px',
-                  background: '#F0F9FF',
-                  border: '1px solid #BAE6FD',
-                  color: '#0284C7',
-                  borderRadius: '4px',
-                  padding: '3px 6px',
-                  fontSize: '9px',
-                  fontFamily: 'var(--font-mono)',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                {t('wallet.attach_pass_btn')}
-              </button>
-            )}
           </div>
         )
       }

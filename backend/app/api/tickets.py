@@ -1,4 +1,5 @@
 import logging
+from typing import Annotated
 
 from fastapi import (
     APIRouter,
@@ -19,13 +20,18 @@ from app.db.session import get_db
 from app.schemas.ticket import (
     AttractionSuggestion,
     ScanResponse,
+    TripTicketAttachmentResponse,
     TripTicketCreate,
     TripTicketResponse,
     TripTicketsListResponse,
     TripTicketUpdate,
 )
-from app.services.wallet_storage import save_temp_upload
-from app.services.travel_document_scanner import scan_travel_document
+from app.services.travel_document_scanner import (
+    MAX_FILE_SIZE,
+    detect_magic_type,
+    scan_travel_document,
+)
+from app.services.wallet_storage import save_temp_upload, save_ticket_attachment
 from app.wallet.seeding import extract_itinerary_seeds, sync_trip_tickets
 from app.wallet.service import (
     check_trip_access,
@@ -34,12 +40,31 @@ from app.wallet.service import (
     get_attachment_file,
     get_ticket,
     list_tickets,
+    serialize_attachment,
     update_ticket,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+async def read_wallet_upload(file: UploadFile) -> bytes:
+    content = await file.read(MAX_FILE_SIZE + 1)
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413, detail="File exceeds maximum size limit of 10 MB."
+        )
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    return content
+
+
+def attachment_media_type(content: bytes) -> str:
+    mime_type = detect_magic_type(content)
+    if mime_type is None:
+        raise HTTPException(status_code=415, detail="Unsupported file format.")
+    return mime_type
 
 
 @router.get(
@@ -193,9 +218,9 @@ async def scan_ticket(
     mime_type = "text/plain"
 
     if file:
-        content = await file.read()
+        content = await read_wallet_upload(file)
         filename = file.filename or "upload"
-        mime_type = file.content_type or "application/octet-stream"
+        mime_type = attachment_media_type(content)
     elif raw_text and raw_text.strip():
         content = raw_text.encode("utf-8")
         filename = "pasted_text.txt"
@@ -235,13 +260,40 @@ async def scan_ticket(
         )
 
     # Stage upload in temp storage
-    upload_id = await save_temp_upload(content, filename, mime_type)
+    upload_id = await save_temp_upload(
+        content, filename, mime_type, trip_id, current_user.id if current_user else None
+    )
 
     return ScanResponse(
         drafts=drafts,
         upload_id=upload_id,
         raw_text_excerpt=excerpt,
     )
+
+
+@router.post(
+    "/{trip_id}/tickets/{ticket_id}/attachments",
+    response_model=TripTicketAttachmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload an attachment to an existing ticket",
+)
+async def upload_ticket_attachment(
+    trip_id: str,
+    ticket_id: str,
+    file: Annotated[UploadFile, File()],
+    current_user: Annotated[UserModel | None, Depends(get_optional_user)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+):
+    await get_ticket(trip_id, ticket_id, current_user, session, require_write=True)
+    content = await read_wallet_upload(file)
+    attachment = await save_ticket_attachment(
+        ticket_id,
+        content,
+        file.filename or "upload",
+        attachment_media_type(content),
+        session,
+    )
+    return serialize_attachment(attachment)
 
 
 @router.get(

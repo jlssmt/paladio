@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import logging
@@ -395,8 +396,8 @@ def render_pdf_to_images(content: bytes, max_pages: int = 3) -> list[bytes]:
                 [
                     "pdftoppm",
                     "-png",
-                    "-r",
-                    "150",
+                    "-scale-to",
+                    "1800",
                     "-l",
                     str(max_pages),
                     "-",
@@ -587,10 +588,136 @@ def run_tesseract_ocr(img_bytes: bytes) -> str:
     return ""
 
 
+def parse_flixbus_ticket(text: str, trip_start_year: int) -> TravelDocumentDraft:
+    month_numbers = {
+        name: index
+        for index, name in enumerate(
+            (
+                "jan",
+                "feb",
+                "mär",
+                "apr",
+                "mai",
+                "jun",
+                "jul",
+                "aug",
+                "sep",
+                "okt",
+                "nov",
+                "dez",
+            ),
+            1,
+        )
+    }
+    date_pattern = re.compile(
+        r"\b(\d{1,2})\.[ \t]*(\d{1,2}\.|(?:Jan(?:uar)?|Feb(?:ruar)?|Mär(?:z)?|"
+        r"Apr(?:il)?|Mai|Juni?|Juli?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|"
+        r"Okt(?:ober)?|Nov(?:ember)?|Dez(?:ember)?)\b\.?)(?:[ \t]*(\d{4})\b)?",
+        re.IGNORECASE,
+    )
+
+    def travel_date(segment: str) -> date | None:
+        match = date_pattern.search(segment)
+        if not match:
+            return None
+        day, month, year = match.groups()
+        month_number = (
+            int(month[:-1]) if month[0].isdigit() else month_numbers[month[:3].lower()]
+        )
+        try:
+            return date(int(year or trip_start_year), month_number, int(day))
+        except ValueError:
+            return None
+
+    hour_pattern = r"\b(?:[01]?\d|2[0-3]):[0-5]\d\b"
+    journey = re.split(
+        r"\b(?:Deine|Ihre) Fahrt\b", text, maxsplit=1, flags=re.IGNORECASE
+    )[-1].strip(" :\r\n\t")
+    labels = list(re.finditer(r"(?im)^[ \t]*(Abfahrt|Ankunft)\b[ \t:]*", journey))
+    schedule = {}
+    for index, label in enumerate(labels):
+        block_end = (
+            labels[index + 1].start() if index + 1 < len(labels) else len(journey)
+        )
+        block = journey[label.end() : block_end]
+        hour = re.search(hour_pattern, block)
+        if hour:
+            # The stop may appear before or after its date and time.
+            stop_text = date_pattern.sub(
+                "", block[: hour.start()] + "\n" + block[hour.end() :]
+            )
+            stop = re.search(
+                r"(?mi)^[ \t]*(?:Uhr\b[ \t]*)?(?!(?:Uhr|Mo(?:ntag)?|Di(?:enstag)?|"
+                r"Mi(?:ttwoch)?|Do(?:nnerstag)?|Fr(?:eitag)?|Sa(?:mstag)?|So(?:nntag)?)\b)"
+                r"([^\W\d_][^\r\n]*)",
+                stop_text,
+            )
+            schedule[label.group(1).lower()] = (
+                stop.group(1).strip() if stop else None,
+                normalize_time_str(hour.group()),
+                travel_date(block[: hour.end()]),
+            )
+
+    if not schedule:
+        # The stacked timetable prints a date heading, then a time above each stop.
+        stops = re.finditer(
+            rf"(?mi)^[ \t]*(?P<time>{hour_pattern})[ \t]*(?:Uhr\b[ \t]*)?"
+            r"(?:\r?\n[ \t]*)?(?P<stop>(?!Uhr\b)[^\W\d_][^\r\n]*)",
+            journey,
+        )
+        previous = 0
+        for key, stop in zip(("abfahrt", "ankunft"), stops):
+            schedule[key] = (
+                stop.group("stop").strip(),
+                normalize_time_str(stop.group("time")),
+                travel_date(journey[previous : stop.start()]),
+            )
+            previous = stop.end()
+
+    origin, departure, departure_date = schedule.get("abfahrt", (None, None, None))
+    destination, arrival, arrival_date = schedule.get("ankunft", (None, None, None))
+    if labels and not departure_date:
+        departure_date = travel_date(journey[: labels[0].start()])
+    if departure_date and not arrival_date:
+        arrival_date = departure_date
+        if departure and arrival and arrival < departure:
+            arrival_date += timedelta(days=1)
+    start_time = (
+        f"{departure_date}T{departure}:00" if departure_date and departure else None
+    )
+    end_time = f"{arrival_date}T{arrival}:00" if arrival_date and arrival else None
+    ref = re.search(
+        r"\bBuchungs(?:nummer|[- ]?Nr\.?)[:\s#]*([\d-]{5,24})\b",
+        text,
+        re.IGNORECASE,
+    )
+
+    return TravelDocumentDraft(
+        ticket_type="transit",
+        title=f"FlixBus: {origin} → {destination}"[:200]
+        if origin and destination
+        else "FlixBus",
+        provider="FlixBus",
+        reference_code=ref.group(1) if ref else None,
+        start_time=start_time,
+        end_time=end_time
+        if not start_time or not end_time or end_time >= start_time
+        else None,
+        metadata={
+            "operator": "FlixBus",
+            "origin_station": origin,
+            "destination_station": destination,
+        },
+        field_confidence={"ticket_type": 0.95, "provider": 0.95},
+    )
+
+
 def classify_text_document(
     text: str, trip_start_year: int = 2026
 ) -> TravelDocumentDraft:
     text_lower = text.lower()
+    if re.search(r"\bflixbus\b", text_lower):
+        return parse_flixbus_ticket(text, trip_start_year)
     warnings: list[str] = []
     conf: dict[str, float] = {}
 
@@ -1407,12 +1534,19 @@ async def scan_travel_document(
                 text_excerpt = extracted_text[:400]
 
         draft = classify_text_document(extracted_text, trip_start_year)
+        # Text PDFs often draw QR/Aztec codes as vectors, so no embedded image holds them.
+        if not barcode_val and HAS_ZXING:
+            for img in await asyncio.to_thread(render_pdf_to_images, content):
+                barcode_val, barcode_fmt = decode_barcode_from_image(img)
+                if barcode_val:
+                    break
+
         if barcode_val and not draft.barcode_value:
             draft.barcode_value = barcode_val
             draft.barcode_format = barcode_fmt
             draft.field_confidence["barcode_value"] = 0.99
             # Check if barcode text is BCBP
-            if barcode_val.startswith("M1") or barcode_val.startswith("M2"):
+            if draft.provider != "FlixBus" and barcode_val.startswith(("M1", "M2")):
                 bcbp = parse_iata_bcbp(barcode_val, trip_start_year)
                 if bcbp:
                     orig_city = get_airport_service().get_city_from_iata(

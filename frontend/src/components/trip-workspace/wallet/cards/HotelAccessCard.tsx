@@ -15,7 +15,7 @@ interface HotelAccessCardProps {
   onEdit?: (ticket: TripTicket) => void;
   onDelete?: (ticketId: string) => void;
   onViewDetail?: (ticket: TripTicket) => void;
-  onAttachFile?: (ticket: TripTicket) => void;
+  onAttachFile?: (ticketId: string, file: File) => Promise<unknown>;
 }
 
 export function HotelAccessCard({
@@ -23,6 +23,7 @@ export function HotelAccessCard({
   onEdit,
   onDelete,
   onViewDetail,
+  onAttachFile,
 }: HotelAccessCardProps) {
   const { t, locale } = useTranslation();
   const meta = ticket.metadata || {};
@@ -38,6 +39,7 @@ export function HotelAccessCard({
       onEdit={onEdit}
       onDelete={onDelete}
       onViewDetail={onViewDetail}
+      onAttachFile={onAttachFile}
       stubContent={
         ticket.barcode_value ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>

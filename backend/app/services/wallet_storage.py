@@ -6,10 +6,11 @@ import shutil
 import uuid
 from pathlib import Path
 
-from app.core.paths import resolve_runtime_data_dir
-from app.db.models import TripTicketAttachmentModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.paths import resolve_runtime_data_dir
+from app.db.models import TripTicketAttachmentModel
 
 STORAGE_BASE_DIR = Path(
     os.getenv("WALLET_STORAGE_DIR")
@@ -56,7 +57,9 @@ def calculate_sha256(data: bytes) -> str:
     return h.hexdigest()
 
 
-async def save_temp_upload(content: bytes, filename: str, mime_type: str) -> str:
+async def save_temp_upload(
+    content: bytes, filename: str, mime_type: str, trip_id: str, uploader_id: str | None
+) -> str:
     upload_id = str(uuid.uuid4())
     temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -74,13 +77,22 @@ async def save_temp_upload(content: bytes, filename: str, mime_type: str) -> str
 
     meta_path = _safe_join(temp_dir, "meta.json")
     meta_path.write_text(
-        json.dumps({"mime_type": clean_mime, "filename": safe_name}),
+        json.dumps(
+            {
+                "mime_type": clean_mime,
+                "filename": safe_name,
+                "trip_id": trip_id,
+                "uploader_id": uploader_id,
+            }
+        ),
         encoding="utf-8",
     )
     return upload_id
 
 
-async def get_temp_upload(upload_id: str) -> tuple[bytes, str, str] | None:
+async def get_temp_upload(
+    upload_id: str, trip_id: str, uploader_id: str | None
+) -> tuple[bytes, str, str] | None:
     try:
         temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
     except ValueError:
@@ -93,7 +105,11 @@ async def get_temp_upload(upload_id: str) -> tuple[bytes, str, str] | None:
     if meta_json_path.exists():
         try:
             meta = json.loads(meta_json_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError):
+            return None
+        if not isinstance(meta, dict) or (
+            meta.get("trip_id") != trip_id or meta.get("uploader_id") != uploader_id
+        ):
             return None
         mime_type = str(meta.get("mime_type") or "application/octet-stream")
         safe_filename = os.path.basename(str(meta.get("filename") or "document"))
@@ -106,45 +122,22 @@ async def get_temp_upload(upload_id: str) -> tuple[bytes, str, str] | None:
 
 
 async def promote_temp_upload(
-    upload_id: str, ticket_id: str, session: AsyncSession
+    upload_id: str,
+    trip_id: str,
+    uploader_id: str | None,
+    ticket_id: str,
+    session: AsyncSession,
 ) -> TripTicketAttachmentModel | None:
-    temp_data = await get_temp_upload(upload_id)
-    if not temp_data:
-        return None
-
-    content, filename, mime_type = temp_data
-    sha = calculate_sha256(content)
-    size_bytes = len(content)
-
-    ticket_dir = _safe_join(STORAGE_BASE_DIR, ticket_id)
-    ticket_dir.mkdir(parents=True, exist_ok=True)
-
-    att_id = str(uuid.uuid4())
-    ext = Path(filename).suffix
-    storage_filename = f"{att_id}{ext}"
-    final_path = _safe_join(ticket_dir, storage_filename)
-    final_path.write_bytes(content)
-
-    # Cleanup temp directory
     try:
         temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
-        if temp_dir.exists() and temp_dir.is_dir():
-            shutil.rmtree(temp_dir, ignore_errors=True)
     except ValueError:
-        pass
-
-    attachment = TripTicketAttachmentModel(
-        id=att_id,
-        ticket_id=ticket_id,
-        filename=os.path.basename(filename),
-        mime_type=mime_type,
-        size_bytes=size_bytes,
-        sha256=sha,
-        storage_path=str(final_path),
-    )
-    session.add(attachment)
-    await session.commit()
-    await session.refresh(attachment)
+        return None
+    temp_data = await get_temp_upload(upload_id, trip_id, uploader_id)
+    if not temp_data:
+        return None
+    attachment = await save_ticket_attachment(ticket_id, *temp_data, session)
+    # Keep staged data until the attachment has been saved.
+    shutil.rmtree(temp_dir, ignore_errors=True)
     return attachment
 
 
@@ -158,23 +151,24 @@ async def save_ticket_attachment(
     ticket_dir.mkdir(parents=True, exist_ok=True)
 
     att_id = str(uuid.uuid4())
-    ext = Path(filename).suffix
-    storage_filename = f"{att_id}{ext}"
-    final_path = _safe_join(ticket_dir, storage_filename)
-    final_path.write_bytes(content)
+    final_path = _safe_join(ticket_dir, att_id)
 
     attachment = TripTicketAttachmentModel(
         id=att_id,
         ticket_id=ticket_id,
-        filename=os.path.basename(filename),
+        filename=os.path.basename(filename.replace("\\", "/")).strip() or "upload",
         mime_type=mime_type,
         size_bytes=size_bytes,
         sha256=sha,
         storage_path=str(final_path),
     )
-    session.add(attachment)
-    await session.commit()
-    await session.refresh(attachment)
+    try:
+        final_path.write_bytes(content)
+        session.add(attachment)
+        await session.commit()
+    except Exception:
+        final_path.unlink(missing_ok=True)
+        raise
     return attachment
 
 
