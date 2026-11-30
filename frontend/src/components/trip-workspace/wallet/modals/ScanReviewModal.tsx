@@ -415,6 +415,34 @@ function ScanReviewDialog({
                   </label>
                 </div>
 
+                {/* Price & Currency */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <label style={labelStyle}>
+                    {t('wallet.field_price_paid')}
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={draft.price ?? ''}
+                      onChange={(e) =>
+                        handleFieldChange(idx, 'price', e.target.value === '' ? null : Number(e.target.value))
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={labelStyle}>
+                    {t('wallet.field_currency')}
+                    <input
+                      type="text"
+                      maxLength={3}
+                      value={draft.currency || ''}
+                      onChange={(e) => handleFieldChange(idx, 'currency', e.target.value.toUpperCase() || null)}
+                      placeholder="EUR"
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
+
                 {/* Seat/Room & Code */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '10px' }}>
                   <div>

@@ -1,3 +1,4 @@
+import json
 from email.message import EmailMessage
 from io import BytesIO
 from types import SimpleNamespace
@@ -206,3 +207,77 @@ async def test_llm_wallet_import_keeps_offsets_invalid_zones_and_dates(monkeypat
         (None, None, "2026-12-04", "Europe/Berlin"),
         ("soon", "Europe/Berlin", None, None),
     ]
+
+
+async def test_llm_wallet_import_sanitizes_price_and_currency(monkeypatch):
+    def extract(messages, info):
+        drafts = [
+            {
+                "ticket_type": "flight",
+                "title": "FRA → MCT",
+                "price": 380.5,
+                "currency": "eur",
+            },
+            {"ticket_type": "hotel", "title": "Hotel", "price": 12, "currency": "€"},
+            {"ticket_type": "hotel", "title": "Refund", "price": -5, "currency": "EUR"},
+        ]
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"drafts": drafts})]
+        )
+
+    monkeypatch.setattr(
+        LLMService, "get_model_async", AsyncMock(return_value=FunctionModel(extract))
+    )
+
+    drafts = await scanner._extract_wallet_bookings("prices", 2026, AsyncMock())
+
+    assert [(d.price, d.currency) for d in drafts] == [
+        (380.5, "EUR"),
+        (12, None),
+        (None, "EUR"),
+    ]
+    assert drafts[0].warnings == [] and drafts[2].warnings == []
+    assert drafts[1].warnings == ["Currency not recognised; check the price"]
+
+
+def test_wallet_output_schema_lists_every_metadata_field():
+    schema = json.dumps(scanner.WalletBookingExtraction.model_json_schema())
+
+    for model in (
+        scanner.FlightMetadata,
+        scanner.HotelMetadata,
+        scanner.AttractionMetadata,
+        scanner.TransitMetadata,
+    ):
+        for field in model.model_fields:
+            assert f'"{field}"' in schema
+
+
+async def test_llm_wallet_import_keeps_flight_metadata_keys(monkeypatch):
+    metadata = {
+        "terminal": "1",
+        "gate": "A12",
+        "boarding_time": "18:05",
+        "origin_iata": "FRA",
+        "destination_iata": "MCT",
+    }
+
+    def extract(messages, info):
+        draft = {
+            "ticket_type": "flight",
+            "title": "FRA → MCT",
+            "start_time": "2026-12-03T18:40:00",
+            "metadata": metadata,
+        }
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"drafts": [draft]})]
+        )
+
+    monkeypatch.setattr(
+        LLMService, "get_model_async", AsyncMock(return_value=FunctionModel(extract))
+    )
+
+    (draft,) = await scanner._extract_wallet_bookings("FRA-MCT", 2026, AsyncMock())
+
+    assert draft.metadata == metadata
+    assert draft.start_tz == "Europe/Berlin"
