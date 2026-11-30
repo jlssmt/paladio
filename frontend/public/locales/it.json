@@ -4109,7 +4109,7 @@
     "balanced": "BILANCIATO",
     "base_camp": "Campo Base: {name}",
     "budget_eur_amount": "Budget €{amount}",
-    "budget_usd_amount": "Budget ${amount}",
+    "budget_amount": "Budget {amount}",
     "close_travel_stats": "Chiudi statistiche di viaggio",
     "close_trip_preview": "Chiudi anteprima viaggio",
     "col_days": "Giorni",

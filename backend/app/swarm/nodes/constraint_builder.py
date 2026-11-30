@@ -262,6 +262,7 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
         origin_city=origin_city,
         destination_city=destination_city,
         budget_usd=budget_usd,
+        currency=manual.get("currency"),
         pace=pace,
         start_date=start_date,
         end_date=end_date,
@@ -278,7 +279,7 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
 
     logger.info(
         f"--- [PHASE: CONSTRAINTS] Assembled: Origin='{origin_city}', Destination='{destination_city}', "
-        f"Dates={start_date} to {end_date}, Budget=${budget_usd}, Meals={len(meals)} ---"
+        f"Dates={start_date} to {end_date}, Budget={budget_usd} {constraints.budget_currency}, Meals={len(meals)} ---"
     )
 
     booking_dict = (

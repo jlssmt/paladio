@@ -4109,7 +4109,7 @@
     "balanced": "EQUILIBRADO",
     "base_camp": "Base: {name}",
     "budget_eur_amount": "Orçamento €{amount}",
-    "budget_usd_amount": "Orçamento ${amount}",
+    "budget_amount": "Orçamento {amount}",
     "close_travel_stats": "Fechar estatísticas de viagem",
     "close_trip_preview": "Fechar prévia da viagem",
     "col_days": "Dias",

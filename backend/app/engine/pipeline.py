@@ -127,7 +127,7 @@ async def run_itinerary_v2_pipeline(
     # Stage 5: Budget Allocation
     budgeted_days = allocate_trip_budget(
         assigned_days=assignment_res.assigned_days,
-        total_budget_usd=constraints.budget_usd,
+        total_budget_eur=trip_frame.total_budget_eur,
     )
 
     # Depot fallback: the city's tourist centre (median of its Tier-1/2 sights)

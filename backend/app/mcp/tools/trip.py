@@ -1,5 +1,6 @@
 """Trip and context MCP tools."""
 
+import asyncio
 import difflib
 from typing import Any
 from mcp.server.fastmcp import Context
@@ -289,8 +290,10 @@ async def get_trip_issues(trip_id: str, ctx: Context | None = None) -> ToolResul
     trip = await TripService.get_trip(trip_id, u_ctx.user, u_ctx.session)
     doc = TripService.get_document(trip)
 
-    issues = ItineraryValidator.validate_itinerary(
-        doc, destination_city=trip.destination
+    issues = await asyncio.to_thread(
+        ItineraryValidator.validate_itinerary,
+        doc,
+        destination_city=trip.destination,
     )
 
     warnings = [w.model_dump() for w in issues if w.severity == "warning"]

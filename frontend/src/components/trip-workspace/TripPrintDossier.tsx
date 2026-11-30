@@ -5,7 +5,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { Trip, TripExpense, TripSettlement, useTrips } from '@/hooks/useTrips';
 import { TripTicket } from '@/hooks/useTripTickets';
 import { apiFetch, resolveApiMediaUrl } from '@/utils/api';
-import { extractTripTitle, countWaypoints, extractTotalCost } from '@/utils/tripParser';
+import { extractTripTitle, countWaypoints, extractTotalCost, extractTripBudget } from '@/utils/tripParser';
+import { BASELINE_EUR_RATES, convertCurrency, fetchEurRates } from '@/utils/currencyResolver';
 import { formatTransitDuration, getScheduledPoiTimes } from '@/utils/date';
 import { BarcodeStripe } from '@/components/past-trip/BarcodeStripe';
 import { CodeRenderer } from '@/components/trip-workspace/wallet/codes/CodeRenderer';
@@ -65,6 +66,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
   const [expenses, setExpenses] = useState<TripExpense[]>([]);
   const [settlement, setSettlement] = useState<TripSettlement | null>(null);
   const [tickets, setTickets] = useState<TripTicket[]>([]);
+  const [eurRates, setEurRates] = useState(BASELINE_EUR_RATES);
 
   const tripId = trip.id;
 
@@ -154,8 +156,19 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
   const travelConstraints = (itineraryData.travel_constraints || {}) as Record<string, any>;
   const totalWaypoints = countWaypoints(itineraryData);
   const totalCost = extractTotalCost(itineraryData);
-  const allocatedBudget = travelConstraints.budget_usd ?? itineraryData.budget ?? null;
-  const currency = travelConstraints.currency || itineraryData.currency || 'EUR';
+  const targetBudget = extractTripBudget(itineraryData);
+  const allocatedBudget = targetBudget?.amount ?? null;
+  const currency = targetBudget?.currency || travelConstraints.currency || itineraryData.currency || 'EUR';
+  const needsRates = currency !== 'EUR' || expenses.some((expense) => (expense.currency || 'EUR') !== currency);
+
+  useEffect(() => {
+    if (!needsRates) return;
+    let active = true;
+    fetchEurRates().then((rates) => {
+      if (active) setEurRates(rates);
+    });
+    return () => { active = false; };
+  }, [needsRates]);
 
   // Days list
   const days = useMemo(() => {
@@ -179,17 +192,14 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
     expenses.forEach((exp) => {
       const catKey = (exp.category || 'general').toLowerCase();
       const target = cats[catKey] || cats.general;
-      target.total += exp.amount || 0;
+      target.total += convertCurrency(exp.amount || 0, exp.currency || 'EUR', currency, eurRates);
       target.count += 1;
     });
 
     return Object.entries(cats).filter(([, val]) => val.count > 0 || val.total > 0);
-  }, [expenses, t]);
+  }, [expenses, currency, eurRates, t]);
 
-  const totalSpentExpenses = useMemo(() => {
-    if (!Array.isArray(expenses)) return 0;
-    return expenses.reduce((acc, curr) => acc + (curr.amount || 0), 0);
-  }, [expenses]);
+  const totalSpentExpenses = categoryStats.reduce((sum, [, stats]) => sum + stats.total, 0);
 
   return (
     <div
@@ -602,7 +612,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
               {t('print.estimated_itinerary_upper')}
             </div>
             <div style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
-              {totalCost ? `${Number(totalCost).toFixed(2)} ${currency}` : `${totalSpentExpenses.toFixed(2)} ${currency}`}
+              {totalCost ? `${convertCurrency(totalCost, 'EUR', currency, eurRates).toFixed(2)} ${currency}` : `${totalSpentExpenses.toFixed(2)} ${currency}`}
             </div>
           </div>
 
@@ -740,7 +750,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
                         {exp.payer_name || t('print.group_fallback')}
                       </td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700, fontFamily: 'var(--font-code, monospace)' }}>
-                        {exp.amount.toFixed(2)} {exp.currency || currency}
+                        {exp.amount.toFixed(2)} {exp.currency || 'EUR'}
                       </td>
                     </tr>
                   ))
@@ -792,7 +802,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
                       <td style={{ padding: '6px 10px', fontWeight: 600 }}>{tr.sender_name}</td>
                       <td style={{ padding: '6px 10px', fontWeight: 600 }}>{tr.receiver_name}</td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700, fontFamily: 'var(--font-code, monospace)', color: '#0F172A' }}>
-                        {tr.amount.toFixed(2)} {currency}
+                        {tr.amount.toFixed(2)} {settlement.currency || 'EUR'}
                       </td>
                     </tr>
                   ))}

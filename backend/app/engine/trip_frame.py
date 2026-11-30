@@ -7,7 +7,7 @@ pace preferences, arrival/departure flight buffers, meal windows, and budget sha
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from app.engine.currency import eur_to_usd, usd_to_eur
+from app.engine.currency import convert_currency, eur_to_usd, usd_to_eur
 from app.engine.rhythm import RhythmProfile
 from app.schemas.itinerary import TravelConstraints
 from app.schemas.user import PacePreference
@@ -115,8 +115,18 @@ def build_trip_frame(
     elif hasattr(constraints, "days") and getattr(constraints, "days", None):
         num_days = max(1, int(constraints.days))
 
-    total_budget_usd = float(constraints.budget_usd or 0.0)
-    total_budget_eur = usd_to_eur(total_budget_usd, rate=fx_rate)
+    total_budget_eur = constraints.budget_in_eur(fx_rate)
+    total_budget_usd = constraints.budget_usd
+    budget_currency = constraints.budget_currency
+    if total_budget_usd and budget_currency != "USD":
+        total_budget_usd = convert_currency(
+            total_budget_usd,
+            budget_currency,
+            "USD",
+            custom_rate=1 / fx_rate
+            if budget_currency == "EUR" and fx_rate and fx_rate > 0
+            else None,
+        )
     daily_budget_eur = round(total_budget_eur / num_days, 2) if num_days > 0 else 0.0
 
     if city_center is None:

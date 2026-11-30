@@ -44,6 +44,7 @@ async def test_assemble_constraints_from_tickets_and_manual():
         "booking_anchors": booking.model_dump(mode="json"),
         "manual_constraints": {
             "budget_usd": 2500.0,
+            "currency": "EUR",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:30", "end_time": "14:30"},
                 {"meal_type": "DINNER", "start_time": "20:00", "end_time": "22:30"},
@@ -62,6 +63,7 @@ async def test_assemble_constraints_from_tickets_and_manual():
     assert validated["start_date"] == "2026-06-01"
     assert validated["end_date"] == "2026-06-05"
     assert validated["budget_usd"] == 2500.0  # From manual input, not prompt
+    assert validated["currency"] == "EUR"
     assert len(validated["meals"]) == 2
     assert validated["meals"][0]["meal_type"] == "LUNCH"
     assert validated["meals"][1]["meal_type"] == "DINNER"

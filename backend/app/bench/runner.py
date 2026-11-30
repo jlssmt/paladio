@@ -489,7 +489,9 @@ async def run_single_scenario_benchmark(
     avg_travel_mins = total_travel_mins / max(1, len(days))
 
     total_cost = itinerary.get("total_trip_cost", 0.0)
-    budget_overrun = calculate_budget_overrun(total_cost, constraints.budget_usd * 0.92)
+    budget_overrun = calculate_budget_overrun(
+        total_cost, constraints.budget_in_eur(0.92)
+    )
 
     return {
         "scenario_id": scenario_id,

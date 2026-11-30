@@ -275,8 +275,10 @@ class TripAgentRunner:
             # 1. Fetch trip, itinerary, issues, and budget
             trip = await TripService.get_trip(trip_id, user, session)
             doc = TripService.get_document(trip)
-            issues = ItineraryValidator.validate_itinerary(
-                doc, destination_city=trip.destination
+            issues = await asyncio.to_thread(
+                ItineraryValidator.validate_itinerary,
+                doc,
+                destination_city=trip.destination,
             )
             expenses = await ExpenseService.list_expenses(trip_id, user, session)
             total_spent = sum(float(e.amount) for e in expenses)
