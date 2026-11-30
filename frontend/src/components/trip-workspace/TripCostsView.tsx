@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Trip, TripParticipant, TripExpense, TripSettlement, SettlementTransfer, useTrips } from '@/hooks/useTrips';
+import { useTripTickets } from '@/hooks/useTripTickets';
 import type { RouteItineraryData } from '@/types/domain';
 import { CostsSummaryCards, CostsTotals } from './costs/CostsSummaryCards';
 import { CostsFilterToolbar, FilterScope } from './costs/CostsFilterToolbar';
@@ -30,6 +31,43 @@ interface TripCostsViewProps {
   onTripUpdated?: () => void;
 }
 
+function getWalletTicketDate(startTime?: string | null, startTz?: string | null): string | undefined {
+  const value = startTime?.trim();
+  if (!value) return undefined;
+  const match = value.match(
+    /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i
+  );
+  if (!match) return undefined;
+
+  const [, date, hour, minute, second, offset] = match;
+  const calendarDate = new Date(`${date}T00:00:00Z`);
+  if (
+    Number.isNaN(calendarDate.getTime()) ||
+    calendarDate.toISOString().slice(0, 10) !== date ||
+    (hour && (+hour > 23 || +minute > 59 || +(second || 0) > 59))
+  ) return undefined;
+  if (!offset) return date;
+
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return undefined;
+  if (!startTz) return date;
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: startTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(instant);
+    const year = parts.find((part) => part.type === 'year')?.value;
+    const month = parts.find((part) => part.type === 'month')?.value;
+    const day = parts.find((part) => part.type === 'day')?.value;
+    return year && month && day ? `${year}-${month}-${day}` : date;
+  } catch {
+    return date;
+  }
+}
+
 export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewProps) {
   const { t, locale } = useTranslation();
   const intlLocale = locale === 'en' ? 'en-US' : locale;
@@ -40,6 +78,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
     deleteTripExpense,
     getTripSettlement,
   } = useTrips();
+  const { tickets, setTicketExpenseLink } = useTripTickets(trip.id || '');
 
   const [expenses, setExpenses] = useState<TripExpense[]>([]);
   const [settlement, setSettlement] = useState<TripSettlement | null>(null);
@@ -59,6 +98,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
   const [simplifyDebts, setSimplifyDebts] = useState<boolean>(false);
 
   const { user } = useAuth();
+  const viewerId = user?.id;
   const userDefaultCurrency = (user?.preferences?.default_currency as string) || 'EUR';
 
   const participants: TripParticipant[] = useMemo(
@@ -140,14 +180,16 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
   }, [activeCurrency, destinationCurrency]);
 
   // Load backend data
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (savedExpense?: TripExpense) => {
     if (!trip.id) return;
     try {
       const [expList, settl] = await Promise.all([
         getTripExpenses(trip.id),
         getTripSettlement(trip.id, simplifyDebts),
       ]);
-      setExpenses(expList || []);
+      setExpenses(savedExpense && !expList.some((expense) => expense.id === savedExpense.id)
+        ? [savedExpense, ...expList]
+        : expList);
       setSettlement(settl || null);
     } catch (err) {
       console.error('Failed to load trip expenses and settlement', err);
@@ -250,6 +292,33 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
     });
   }, [expenses, participants, activeCurrency, eurRates, isSingleTraveler, t]);
 
+  const walletItems = useMemo<DisplayExpenseItem[]>(() => {
+    if (isLoading) return [];
+    const loggedIds = new Set(expenses.map((expense) => expense.id));
+    const items: DisplayExpenseItem[] = [];
+    for (const ticket of tickets) {
+      const isOtherUsersPrivateTicket =
+        ticket.visibility === 'private' && ticket.created_by && ticket.created_by !== viewerId;
+      if (
+        ticket.trip_id !== trip.id || ticket.price == null || ticket.price === 0 || isOtherUsersPrivateTicket ||
+        (ticket.expense_id && loggedIds.has(ticket.expense_id))
+      ) continue;
+
+      const currency = ticket.currency || 'EUR';
+      items.push({
+        id: ticket.id,
+        source: 'wallet',
+        title: ticket.title,
+        category: getCostCategoryMeta(ticket.ticket_type).key,
+        amount: ticket.price,
+        convertedAmount: convertCurrency(ticket.price, currency, activeCurrency, eurRates),
+        currency,
+        date: getWalletTicketDate(ticket.start_time, ticket.start_tz),
+      });
+    }
+    return items;
+  }, [activeCurrency, eurRates, isLoading, expenses, tickets, trip.id, viewerId]);
+
   // Deduplicate route estimates that have already been logged/paid
   const visibleItineraryItems = useMemo<DisplayExpenseItem[]>(() => {
     const loggedCounts = new Map<string, number>();
@@ -270,9 +339,8 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
   }, [itineraryItems, loggedItems]);
 
   // Combined item list
-  const allItems = useMemo(() => {
-    return [...loggedItems, ...visibleItineraryItems];
-  }, [loggedItems, visibleItineraryItems]);
+  const ledgerItems = useMemo(() => [...loggedItems, ...visibleItineraryItems], [loggedItems, visibleItineraryItems]);
+  const allItems = useMemo(() => [...ledgerItems, ...walletItems], [ledgerItems, walletItems]);
 
   // Filtered items
   const filteredItems = useMemo(() => {
@@ -359,7 +427,8 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
     const unfinishedItems = allItems.filter((i) => i.isUnfinished);
     const outstanding = unfinishedItems.reduce((acc, i) => acc + (i.convertedAmount ?? i.amount), 0);
 
-    const totalSpend = loggedItems.reduce((acc, i) => acc + (i.convertedAmount ?? i.amount), 0);
+    const ticketSpend = walletItems.reduce((sum, item) => sum + (item.convertedAmount ?? item.amount), 0);
+    const totalSpend = ticketSpend + loggedItems.reduce((acc, i) => acc + (i.convertedAmount ?? i.amount), 0);
 
     const myBalance = convertedBalances.find((b) => b.participant_id === currentUserId);
     const myShare = myBalance?.total_share || 0;
@@ -371,11 +440,12 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
       outstanding,
       outstandingCount: unfinishedItems.length,
       totalSpend,
+      ticketSpend,
       myShare,
       myPaid,
       currency: activeCurrency,
     };
-  }, [convertedTransfers, convertedBalances, allItems, loggedItems, currentUserId, activeCurrency]);
+  }, [convertedTransfers, convertedBalances, allItems, loggedItems, walletItems, currentUserId, activeCurrency]);
 
   // Group items by date for timeline
   const groupedByDate = useMemo(() => {
@@ -444,12 +514,17 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
     expense_date: string;
   }) => {
     if (!trip.id) return false;
+    const walletTicketId = editingExpense?.source === 'wallet' ? editingExpense.id : undefined;
     const res =
       editingExpense && editingExpense.source === 'logged'
         ? await updateTripExpense(trip.id, editingExpense.id, data)
-        : await addTripExpense(trip.id, data);
+        : await addTripExpense(trip.id, { ...data, wallet_ticket_id: walletTicketId });
     if (res) {
-      await loadData();
+      if (walletTicketId) {
+        setTicketExpenseLink(walletTicketId, res.id);
+        setExpenses((current) => [res, ...current.filter((expense) => expense.id !== res.id)]);
+      }
+      await loadData(walletTicketId ? res : undefined);
       if (onTripUpdated) onTripUpdated();
       return true;
     }
@@ -537,7 +612,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
   };
 
   const handleExportCsv = () => {
-    if (allItems.length === 0) return;
+    if (ledgerItems.length === 0) return;
     const headers = [
       t('common.date'),
       t('costs.csv_title'),
@@ -547,7 +622,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
       t('costs.csv_source'),
       t('costs.csv_payer'),
     ];
-    const rows = allItems.map((i) => [
+    const rows = ledgerItems.map((i) => [
       `"${i.date || ''}"`,
       `"${i.title.replace(/"/g, '""')}"`,
       `"${i.category}"`,
@@ -758,7 +833,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
             scopeFilter={scopeFilter}
             onScopeFilterChange={setScopeFilter}
             isSingleTraveler={isSingleTraveler}
-            onExportCsv={handleExportCsv}
+            onExportCsv={ledgerItems.length > 0 ? handleExportCsv : undefined}
           />
 
           {isLoading ? (
@@ -866,7 +941,7 @@ export function TripCostsView({ trip, itinerary, onTripUpdated }: TripCostsViewP
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     {group.entries.map((item) => (
                       <ExpenseRow
-                        key={item.id}
+                        key={`${item.source}-${item.id}`}
                         item={item}
                         activeCurrency={activeCurrency}
                         isSingleTraveler={isSingleTraveler}

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
 import { TripTicket, TicketType, TicketStatus } from '@/hooks/useTripTickets';
+import { getTripExpenses, type TripExpense } from '@/hooks/useTrips';
 import { TICKET_TYPE_CONFIG, STATUS_BADGE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
 import { CustomSelect } from '../parts/CustomSelect';
 import { AlertTriangleIcon, CalendarIcon, ClockIcon, CloseIcon } from '@/components/icons';
@@ -13,6 +14,7 @@ import { CustomHourPickerModal } from '@/components/trip-creation/CustomHourPick
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface TicketFormModalProps {
+  tripId: string;
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (formData: Record<string, unknown>) => Promise<void>;
@@ -21,6 +23,7 @@ interface TicketFormModalProps {
 }
 
 export function TicketFormModal({
+  tripId,
   isOpen,
   onClose,
   onSubmit,
@@ -45,6 +48,7 @@ export function TicketFormModal({
   return createPortal(
     <TicketFormDialog
       key={initialTicket ? initialTicket.id : `new-${defaultType}`}
+      tripId={tripId}
       onClose={onClose}
       onSubmit={onSubmit}
       initialTicket={initialTicket}
@@ -56,19 +60,21 @@ export function TicketFormModal({
 }
 
 function TicketFormDialog({
+  tripId,
   onClose,
   onSubmit,
   initialTicket,
   defaultType = 'flight',
   dataState,
 }: {
+  tripId: string;
   onClose: () => void;
   onSubmit: (formData: Record<string, unknown>) => Promise<void>;
   initialTicket?: TripTicket | null;
   defaultType?: TicketType;
   dataState: 'open' | 'closing';
 }) {
-  const { t, locale } = useTranslation();
+  const { t, locale, formatCurrency } = useTranslation();
   const intlLocale = locale === 'en' ? 'en-US' : locale;
   const isEditing = Boolean(initialTicket);
   const meta = initialTicket?.metadata || {};
@@ -93,8 +99,19 @@ function TicketFormDialog({
   const [accessCode, setAccessCode] = useState(initialTicket?.access_code || '');
   const [price, setPrice] = useState(initialTicket?.price != null ? String(initialTicket.price) : '');
   const [currency, setCurrency] = useState(initialTicket?.currency || 'EUR');
+  const originalExpenseId = initialTicket?.expense_id || '';
+  const [expenseId, setExpenseId] = useState(originalExpenseId);
+  const [expenses, setExpenses] = useState<TripExpense[]>([]);
   const [notes, setNotes] = useState(initialTicket?.notes || '');
   const [visibility, setVisibility] = useState<'trip' | 'private'>(initialTicket?.visibility || 'trip');
+
+  useEffect(() => {
+    let active = true;
+    void getTripExpenses(tripId).then((items) => {
+      if (active) setExpenses(items);
+    });
+    return () => { active = false; };
+  }, [tripId]);
 
   // Specific metadata fields
   const [originIata, setOriginIata] = useState(String(meta.origin_iata || ''));
@@ -171,8 +188,9 @@ function TicketFormDialog({
       barcode_value: barcodeValue.trim() || undefined,
       barcode_format: barcodeValue.trim() ? barcodeFormat : undefined,
       access_code: accessCode.trim() || undefined,
-      price: price ? parseFloat(price) : undefined,
+      price: price ? parseFloat(price) : null,
       currency: currency.toUpperCase() || 'EUR',
+      expense_id: expenseId !== originalExpenseId ? expenseId || null : undefined,
       notes: notes.trim() || undefined,
       visibility,
       metadata: updatedMetadata,
@@ -725,8 +743,10 @@ function TicketFormDialog({
           {/* Price & Currency */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
             <div>
-              <label style={labelStyle}>{t('wallet.field_price_paid')}</label>
+              <label htmlFor="wallet-ticket-price" style={labelStyle}>{t('wallet.field_price_paid')}</label>
               <input
+                id="wallet-ticket-price"
+                aria-describedby="wallet-ticket-price-hint"
                 type="number"
                 step="0.01"
                 value={price}
@@ -747,6 +767,28 @@ function TicketFormDialog({
                 style={inputStyle}
               />
             </div>
+          </div>
+          <small id="wallet-ticket-price-hint" style={{ color: 'var(--color-text-muted)' }}>
+            {t('wallet.booking_price_hint')}
+          </small>
+          <div>
+            <label htmlFor="wallet-ticket-expense" style={labelStyle}>{t('wallet.linked_expense')}</label>
+            <select
+              id="wallet-ticket-expense"
+              value={expenseId}
+              onChange={(e) => setExpenseId(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">{t('wallet.no_linked_expense')}</option>
+              {expenseId && !expenses.some((expense) => expense.id === expenseId) && (
+                <option value={expenseId}>{t('wallet.linked_expense')}</option>
+              )}
+              {expenses.map((expense) => (
+                <option key={expense.id} value={expense.id}>
+                  {expense.description} · {formatCurrency(expense.amount, expense.currency)} · {expense.expense_date}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Notes */}

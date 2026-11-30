@@ -81,6 +81,7 @@ def sample_trip_models():
     ticket = TripTicketModel(
         id=str(uuid.uuid4()),
         trip_id=trip_id,
+        expense_id=expense.id,
         ticket_type="flight",
         title="Flight to Kansai Airport",
         provider="ANA",
@@ -169,6 +170,10 @@ def test_trip_packager_and_unpacker_vault_profile(sample_trip_models):
         assert unpacked_data["wallet"]["tickets"][0]["reference_code"] == "CONF12345"
         assert len(unpacked_data["expenses"]["expenses"]) == 1
         assert (
+            unpacked_data["wallet"]["tickets"][0]["expense_id"]
+            == (unpacked_data["expenses"]["expenses"][0]["id"])
+        )
+        assert (
             unpacked_data["expenses"]["participants"][0]["email"] == "elena@example.com"
         )
         assert len(unpacked_data["collections"]["collections"]) == 1
@@ -200,6 +205,7 @@ def test_trip_packager_community_shareable_profile(sample_trip_models):
         assert "reference_code" not in ticket
         assert "barcode_payload" not in ticket
         assert "holder_name" not in ticket
+        assert "expense_id" not in ticket
         assert unpacked["wallet"]["attachments"] == []
 
         # Financials and participant PII must be scrubbed
@@ -307,6 +313,26 @@ async def test_trip_export_endpoint_integration(async_client: AsyncClient, monke
     )
     assert create_res.status_code == 201
     trip_id = create_res.json()["id"]
+    expenses_url = f"/api/trips/{trip_id}/expenses"
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+    expense = await async_client.post(
+        expenses_url,
+        json={
+            "payer_id": create_res.json()["participants"][0]["id"],
+            "amount": 45,
+            "description": "Admission",
+        },
+        headers=headers,
+    )
+    assert expense.status_code == 201
+    expense_id = expense.json()["id"]
+    ticket = await async_client.post(
+        tickets_url,
+        json={"title": "Bath pass", "price": 45, "expense_id": expense_id},
+        headers=headers,
+    )
+    assert ticket.status_code == 201
+    assert ticket.json()["expense_id"] == expense_id
 
     # 3. Export trip via GET /api/trips/{trip_id}/export
     export_res = await async_client.get(
@@ -358,6 +384,29 @@ async def test_trip_export_endpoint_integration(async_client: AsyncClient, monke
         assert imported_trip["start_date"] == "2026-12-01"
         assert imported_trip["end_date"] == "2026-12-05"
         assert imported_trip["id"] != trip_id  # Mints a new trip ID cleanly
+        imported_url = f"/api/trips/{imported_trip['id']}"
+        imported_expenses = await async_client.get(
+            f"{imported_url}/expenses", headers=headers
+        )
+        imported_expense_id = imported_expenses.json()[0]["id"]
+        assert imported_expense_id != expense_id
+        imported_tickets = await async_client.get(
+            f"{imported_url}/tickets", headers=headers
+        )
+        assert imported_tickets.json()[0]["expense_id"] == imported_expense_id
+
+        ticket_url = f"{tickets_url}/{ticket.json()['id']}"
+        foreign_link = await async_client.put(
+            ticket_url, json={"expense_id": imported_expense_id}, headers=headers
+        )
+        assert foreign_link.status_code == 400
+        deleted = await async_client.delete(
+            f"{expenses_url}/{expense_id}", headers=headers
+        )
+        assert deleted.status_code == 200
+        updated_ticket = await async_client.get(ticket_url, headers=headers)
+        assert updated_ticket.json()["expense_id"] is None
+        assert updated_ticket.json()["price"] == 45
     finally:
         if os.path.exists(temp_export_path):
             os.unlink(temp_export_path)

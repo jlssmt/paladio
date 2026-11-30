@@ -102,6 +102,7 @@ class TripTicketBase(BaseModel):
     location_or_venue: str | None = Field(None, max_length=300)
     price: Decimal | None = None
     currency: str | None = Field("EUR", max_length=3)
+    expense_id: str | None = None
     status: TicketStatus = "planned"
     access_code: str | None = None
     barcode_value: str | None = None
@@ -153,6 +154,7 @@ class TripTicketUpdate(BaseModel):
     location_or_venue: str | None = Field(None, max_length=300)
     price: Decimal | None = None
     currency: str | None = Field(None, max_length=3)
+    expense_id: str | None = None
     status: TicketStatus | None = None
     access_code: str | None = None
     barcode_value: str | None = None
@@ -196,6 +198,7 @@ class TripTicketResponse(BaseModel):
     location_or_venue: str | None = None
     price: float | None = None
     currency: str | None = "EUR"
+    expense_id: str | None = None
     status: TicketStatus
     access_code: str | None = None
     barcode_value: str | None = None

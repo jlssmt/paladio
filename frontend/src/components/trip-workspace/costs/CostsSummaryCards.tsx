@@ -784,6 +784,7 @@ interface DailyPaceDoubleCardProps {
   totalBudget: number;
   totalSpend: number;
   expenses?: DisplayExpenseItem[];
+  ticketSpend: number;
   onToggleMode?: (mode: 'pace' | 'fx') => void;
 }
 
@@ -796,6 +797,7 @@ function DailyPaceDoubleCard({
   totalBudget,
   totalSpend,
   expenses,
+  ticketSpend,
   onToggleMode,
 }: DailyPaceDoubleCardProps) {
   const { t, locale } = useTranslation();
@@ -1113,7 +1115,7 @@ function DailyPaceDoubleCard({
           dailyAllowance={dailyAllowance}
           activeCurrency={activeCurrency}
           tripTotalDays={tripDuration.totalDays}
-          totalSpend={totalSpend}
+          totalSpend={totalSpend - ticketSpend}
         />
       </div>
     </div>
@@ -1399,6 +1401,7 @@ export interface CostsTotals {
   owe: number;
   owed: number;
   totalSpend: number;
+  ticketSpend?: number;
   myShare: number;
   myPaid: number;
   currency?: string;
@@ -1444,6 +1447,8 @@ export function CostsSummaryCards({
   const { t, locale } = useTranslation();
   const intlLocale = locale === 'en' ? 'en-US' : locale;
   const currency = totals.currency || activeCurrency || 'EUR';
+  const ticketSpend = totals.ticketSpend ?? 0;
+  const ticketMoney = formatMoneyParts(ticketSpend, currency, intlLocale);
 
   const isSameCurrency = (activeCurrency || '').toUpperCase() === (destinationCurrency || '').toUpperCase();
   const [userSelectedMode, setUserSelectedMode] = useState<'pace' | 'fx' | null>(null);
@@ -1491,6 +1496,7 @@ export function CostsSummaryCards({
           todaySpend={todaySpend ?? 0}
           totalBudget={totalBudget ?? (totals.totalSpend > 0 ? totals.totalSpend * 1.25 : 600)}
           totalSpend={totals.totalSpend}
+          ticketSpend={ticketSpend}
           expenses={expenses}
           onToggleMode={isSameCurrency ? undefined : (m) => setUserSelectedMode(m)}
         />
@@ -1630,8 +1636,8 @@ export function CostsSummaryCards({
             <line x1="6" y1="20" x2="6" y2="14" />
           </svg>
         }
-        foot={
-          isSingleTraveler ? (
+        foot={<>
+          {isSingleTraveler ? (
             <div style={{ display: 'flex', gap: '14px', width: '100%', flexWrap: 'wrap' }}>
               <span>
                 {(() => {
@@ -1703,8 +1709,15 @@ export function CostsSummaryCards({
                 })()}
               </span>
             </div>
-          )
-        }
+          )}
+          {ticketSpend !== 0 && (
+            <span>
+              {t('costs.tickets_with_amount', {
+                amount: `${ticketMoney.integerPart}${ticketMoney.otherPart}`,
+              })}
+            </span>
+          )}
+        </>}
       />
     </div>
   );

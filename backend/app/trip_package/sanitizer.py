@@ -40,6 +40,7 @@ class TripSanitizer:
             st.pop("holder_name", None)
             st.pop("raw_barcode", None)
             st.pop("attachments", None)
+            st.pop("expense_id", None)
             sanitized_tickets.append(st)
 
         data["tickets"] = sanitized_tickets

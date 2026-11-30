@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { TripParticipant, TripExpense, ExpenseSplit } from '@/hooks/useTrips';
-import { COST_CATEGORY_LIST, getCostCategoryMeta, CostCategoryKey } from './costsCategories';
+import { COST_CATEGORY_LIST, getCostCategoryMeta } from './costsCategories';
 import { DisplayExpenseItem } from './ExpenseRow';
 import { CurrencyWheelPicker } from './CurrencyWheelPicker';
 import { FlagIcon } from './FlagIcon';
@@ -79,12 +79,15 @@ export function ExpenseModal({
   }, [currency, resolvedDefaultCurrency]);
 
   const isSingleTraveler = participants.length <= 1;
+  const assigningWalletToGroup = prefill?.source === 'wallet' && !isSingleTraveler;
 
   const rawExpense = prefill?.source === 'logged' ? (prefill.raw as TripExpense | undefined) : undefined;
   const initialSplitType: 'equal' | 'custom' =
     rawExpense?.split_type === 'custom' ? 'custom' : 'equal';
   const initialSelectedParticipants =
-    rawExpense?.splits && rawExpense.splits.length > 0 && initialSplitType === 'equal'
+    assigningWalletToGroup
+      ? []
+      : rawExpense?.splits && rawExpense.splits.length > 0 && initialSplitType === 'equal'
       ? rawExpense.splits.map((s) => s.participant_id)
       : participants.map((p) => p.id);
   const initialCustomSplits =
@@ -95,7 +98,11 @@ export function ExpenseModal({
   const [description, setDescription] = useState(prefill?.title || '');
   const [amount, setAmount] = useState(prefill ? String(prefill.amount) : '');
   const [category, setCategory] = useState(prefill?.category ? getCostCategoryMeta(prefill.category).key : 'food');
-  const [payerId, setPayerId] = useState(prefill?.payerId || defaultPayerId || participants[0]?.id || '');
+  const [payerId, setPayerId] = useState(
+    assigningWalletToGroup
+      ? ''
+      : prefill?.payerId || defaultPayerId || participants[0]?.id || ''
+  );
   const [splitType, setSplitType] = useState<'equal' | 'custom'>(initialSplitType);
   const [selectedParticipants, setSelectedParticipants] = useState<string[]>(
     initialSelectedParticipants
@@ -564,19 +571,20 @@ export function ExpenseModal({
             {/* Category & Payer row */}
             <div style={{ display: 'grid', gridTemplateColumns: isSingleTraveler ? '1fr' : '1fr 1fr', gap: '12px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-text-main)', marginBottom: '6px' }}>
+                <label htmlFor="expense-category" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-text-main)', marginBottom: '6px' }}>
                   {t('workspace.category')}
                 </label>
                 <CustomSelect
+                  portalMenu
+                  id="expense-category"
                   value={category}
-                  onChange={(val) => setCategory(val as CostCategoryKey)}
+                  onChange={setCategory}
                   label={t('workspace.category')}
                   options={COST_CATEGORY_LIST.map((c) => ({ value: c.key, label: t(c.labelKey) }))}
-                  style={{ fontFamily: 'var(--font-body, "Inter", sans-serif)' }}
                   buttonStyle={{
                     padding: '10px 12px',
                     borderRadius: '10px',
-                    border: '1px solid var(--color-border-subtle)',
+                    fontFamily: 'var(--font-body, "Inter", sans-serif)',
                     fontSize: '0.9rem',
                     color: 'var(--color-text-main)',
                   }}
