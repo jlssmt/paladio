@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
-import { TravelDocumentDraft, TicketType } from '@/hooks/useTripTickets';
+import { ScanFileFailure, TravelDocumentDraft, TicketType } from '@/hooks/useTripTickets';
 import { TICKET_TYPE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
 import { CustomSelect } from '../parts/CustomSelect';
 import { AlertTriangleIcon, CloseIcon } from '@/components/icons';
@@ -16,6 +16,7 @@ interface ScanReviewModalProps {
   drafts: TravelDocumentDraft[];
   uploadId?: string;
   rawTextExcerpt?: string;
+  failures?: ScanFileFailure[];
   onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
 }
 
@@ -25,6 +26,7 @@ export function ScanReviewModal({
   drafts,
   uploadId,
   rawTextExcerpt,
+  failures = [],
   onConfirmDraft,
 }: ScanReviewModalProps) {
   const isMounted = useIsMounted();
@@ -49,11 +51,12 @@ export function ScanReviewModal({
 
   return createPortal(
     <ScanReviewDialog
-      key={uploadId || activeDrafts.map((d) => d.title).join('-')}
+      key={activeDrafts.map((d) => `${d.upload_id || uploadId || ''}:${d.source_filename || ''}:${d.title}`).join('|')}
       onClose={onClose}
       drafts={activeDrafts}
       uploadId={uploadId}
       rawTextExcerpt={rawTextExcerpt}
+      failures={failures}
       onConfirmDraft={onConfirmDraft}
       dataState={dataState}
     />,
@@ -66,6 +69,7 @@ function ScanReviewDialog({
   drafts,
   uploadId,
   rawTextExcerpt,
+  failures,
   onConfirmDraft,
   dataState,
 }: {
@@ -73,6 +77,7 @@ function ScanReviewDialog({
   drafts: TravelDocumentDraft[];
   uploadId?: string;
   rawTextExcerpt?: string;
+  failures: ScanFileFailure[];
   onConfirmDraft: (draft: TravelDocumentDraft, uploadId?: string) => Promise<void>;
   dataState: 'open' | 'closing';
 }) {
@@ -275,6 +280,29 @@ function ScanReviewDialog({
             </div>
           )}
 
+          {failures.length > 0 && (
+            <div
+              role="alert"
+              style={{
+                background: '#FEF2F2',
+                border: '1px solid #FECACA',
+                borderRadius: '6px',
+                padding: '0.6rem 0.8rem',
+                color: '#B91C1C',
+                fontSize: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              {failures.map((failure, index) => (
+                <div key={`${failure.filename}-${index}`}>
+                  {failure.filename}: {failure.message}
+                </div>
+              ))}
+            </div>
+          )}
+
           {editedDrafts.map((draft, idx) => {
             const isSelected = selectedIndices.has(idx);
             const typeConf = TICKET_TYPE_CONFIG[draft.ticket_type] || TICKET_TYPE_CONFIG.other;
@@ -310,6 +338,11 @@ function ScanReviewDialog({
                     <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-primary, #0F172A)' }}>
                       {t('wallet.include_draft', { number: idx + 1 })}
                     </span>
+                    {draft.source_filename && (
+                      <span style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>
+                        {draft.source_filename}
+                      </span>
+                    )}
                   </label>
 
                   <div style={{ width: '150px' }}>
