@@ -101,7 +101,6 @@ export function TicketDetailModal({
   const typeConfig = TICKET_TYPE_CONFIG[activeTicket.ticket_type] || TICKET_TYPE_CONFIG.other;
   const meta = activeTicket.metadata || {};
   const currentIndex = tickets.findIndex((tk) => tk.id === activeTicket.id);
-  const referenceCode = activeTicket.reference_code || activeTicket.booking_reference;
 
   let codeSection: React.ReactNode = (
     <div
@@ -346,14 +345,14 @@ export function TicketDetailModal({
               </div>
             )}
 
-            {referenceCode && (
+            {activeTicket.reference_code && (
               <div>
                 <div style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>{t('wallet.field_reference_pnr')}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary, #0F172A)' }}>
-                    {referenceCode}
+                    {activeTicket.reference_code}
                   </span>
-                  <CopyButton text={referenceCode} label={t('wallet.copy_pnr')} size="sm" />
+                  <CopyButton text={activeTicket.reference_code} label={t('wallet.copy_pnr')} size="sm" />
                 </div>
               </div>
             )}

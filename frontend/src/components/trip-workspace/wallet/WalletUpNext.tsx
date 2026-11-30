@@ -111,14 +111,14 @@ export function WalletUpNext({ tickets, onViewDetail }: WalletUpNextProps) {
           </div>
         )}
 
-        {nextTicket.booking_reference && (
+        {nextTicket.reference_code && (
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: '9px', color: 'var(--color-text-muted)' }}>{t('wallet.pnr_ref_label')}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-main)' }}>
-                {nextTicket.booking_reference}
+                {nextTicket.reference_code}
               </span>
-              <CopyButton value={nextTicket.booking_reference} />
+              <CopyButton value={nextTicket.reference_code} />
             </div>
           </div>
         )}

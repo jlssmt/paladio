@@ -112,10 +112,8 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     setDetailTicket(ticket);
   };
 
-  const handleSaveForm = async (data: Record<string, unknown>) => {
-    const saved = editingTicket
-      ? await updateTicket(editingTicket.id, data as TripTicketUpdateInput)
-      : await createTicket(data as TripTicketCreateInput);
+  const handleSaveForm = async (data: TripTicketUpdateInput) => {
+    const saved = editingTicket ? await updateTicket(editingTicket.id, data) : await createTicket(data);
     if (!saved) throw new Error(t('wallet.err_save_ticket'));
   };
 
@@ -154,7 +152,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
         const matchesTitle = tk.title.toLowerCase().includes(query);
-        const matchesRef = (tk.reference_code || tk.booking_reference || '').toLowerCase().includes(query);
+        const matchesRef = (tk.reference_code || '').toLowerCase().includes(query);
         const matchesProvider = (tk.provider || '').toLowerCase().includes(query);
         const matchesVenue = (tk.location_or_venue || '').toLowerCase().includes(query);
         const matchesCode = (tk.barcode_value || '').toLowerCase().includes(query);
