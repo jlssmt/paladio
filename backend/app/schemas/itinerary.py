@@ -4,6 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.engine.currency import convert_currency
 from app.schemas.user import PacePreference
 
 
@@ -130,7 +131,12 @@ class TravelConstraints(BaseModel):
         default=None, description="Number of trip days if start/end dates are omitted."
     )
     budget_usd: float = Field(
-        default=0.0, description="Maximum budget for the entire trip in USD.", ge=0
+        default=0.0,
+        description="Maximum trip budget in the specified currency, or USD when omitted.",
+        ge=0,
+    )
+    currency: str | None = Field(
+        default=None, description="Currency of the trip budget."
     )
     pace: PacePreference = Field(
         default=PacePreference.BALANCED,
@@ -198,6 +204,21 @@ class TravelConstraints(BaseModel):
         default=False,
         description="Prefer local neighborhoods, cultural spots, and off-the-beaten-path venues over crowded iconic sights.",
     )
+
+    @property
+    def budget_currency(self) -> str:
+        return (self.currency or "").strip().upper() or "USD"
+
+    def budget_in_eur(self, usd_to_eur_rate: float | None = None) -> float:
+        if not self.budget_usd:
+            return 0.0
+        currency = self.budget_currency
+        return convert_currency(
+            self.budget_usd,
+            currency,
+            "EUR",
+            custom_rate=usd_to_eur_rate if currency == "USD" else None,
+        )
 
     @model_validator(mode="before")
     @classmethod
