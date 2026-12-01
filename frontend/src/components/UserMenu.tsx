@@ -471,7 +471,7 @@ export function UserMenu({ isCollapsed = false, dockMode = false, placement = 't
               }}
             >
               <span style={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>paladio</span>
-              <span style={{ color: 'var(--color-text-muted)' }}>v3.0.0</span> {/* x-release-please-version */}
+              <span style={{ color: 'var(--color-text-muted)' }}>v3.1.0</span> {/* x-release-please-version */}
             </div>
           </div>
         </div>
