@@ -4405,6 +4405,8 @@
     "origin_fallback": "Origem",
     "parsing_credentials": "ANALISANDO CREDENCIAIS… DECODIFICANDO CÓDIGOS DE BARRAS",
     "parsing_subtitle": "Extraindo cargas BCBP e registros de reserva deterministicamente",
+    "paste_or_type_text_label": "Cole ou digite o texto da reserva",
+    "scan_text_btn": "Analisar e revisar o texto",
     "pass": "BILHETE",
     "passenger": "PASSAGEIRO",
     "persisting_to_wallet": "SALVANDO NA CARTEIRA…",

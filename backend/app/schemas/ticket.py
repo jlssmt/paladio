@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
+import re
 from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -216,10 +217,26 @@ class TripTicketScanUpdate(BaseModel):
     access_code: str | None = Field(None, min_length=1)
     barcode_value: str | None = Field(None, min_length=1)
     barcode_format: BarcodeFormat | None = None
+    price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    currency: str | None = Field(None, max_length=3)
     metadata: dict[
-        Literal["gate", "terminal", "boarding_time", "coach", "platform"],
+        Literal[
+            "gate", "terminal", "boarding_time", "coach", "platform",
+            "wifi_ssid", "wifi_password",
+        ],
         str,
     ] = Field(default_factory=dict)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def normalize_scan_currency(cls, value: Any) -> Any:
+        if value is not None:
+            if not isinstance(value, str):
+                raise ValueError("Currency must be a 3-letter ISO code.")
+            value = value.strip().upper()
+            if not re.fullmatch(r"[A-Z]{3}", value):
+                raise ValueError("Currency must be a 3-letter ISO code.")
+        return value
 
     @field_validator("seat_or_room", "access_code", "barcode_value")
     @classmethod
@@ -227,6 +244,12 @@ class TripTicketScanUpdate(BaseModel):
         if value is not None and not value.strip():
             raise ValueError("Scanned details must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def validate_scan_price_pair(self) -> "TripTicketScanUpdate":
+        if (self.price is None) != (self.currency is None):
+            raise ValueError("Scanned prices require an amount and currency.")
+        return self
 
 
 class TripTicketResponse(BaseModel):

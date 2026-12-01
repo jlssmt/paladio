@@ -4405,6 +4405,8 @@
     "origin_fallback": "Origine",
     "parsing_credentials": "ANALISI CREDENZIALI… DECODIFICA CODICI A BARRE",
     "parsing_subtitle": "Estrazione deterministica di dati BCBP e registri di prenotazione",
+    "paste_or_type_text_label": "Incolla o digita il testo della prenotazione",
+    "scan_text_btn": "Scansiona e rivedi il testo",
     "pass": "PASS",
     "passenger": "PASSEGGERO",
     "persisting_to_wallet": "SALVATAGGIO NEL PORTAFOGLIO…",

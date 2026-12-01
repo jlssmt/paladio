@@ -591,10 +591,10 @@ function TicketFormDialog({
                   {t('wallet.field_wifi_password')}
                 </label>
                 <input
-                  type="text"
+                  type="password"
+                  autoComplete="new-password"
                   value={wifiPass}
                   onChange={(e) => setWifiPass(e.target.value)}
-                  placeholder="welcome2026"
                   style={{ ...inputStyle, padding: '6px', fontSize: '11px' }}
                 />
               </div>

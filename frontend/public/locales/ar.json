@@ -4405,6 +4405,8 @@
     "origin_fallback": "نقطة الانطلاق",
     "parsing_credentials": "جارٍ تحليل البطاقات… فك تشفير الباركود",
     "parsing_subtitle": "استخراج بيانات BCBP وسجلات الحجز بشكل حتمي",
+    "paste_or_type_text_label": "الصق أو اكتب نص الحجز",
+    "scan_text_btn": "افحص النص وراجعه",
     "pass": "بطاقة",
     "passenger": "المسافر",
     "persisting_to_wallet": "جارٍ الحفظ في المحفظة…",

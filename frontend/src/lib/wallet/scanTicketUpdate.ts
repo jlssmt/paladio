@@ -19,8 +19,29 @@ const transitFields = {
   platform: 'wallet.platform_label',
 } as const;
 
+const hotelFields = {
+  wifi_ssid: 'wallet.field_wifi_ssid',
+  wifi_password: 'wallet.field_wifi_password',
+} as const;
+
+function currencyCode(value: unknown) {
+  const currency = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return /^[A-Z]{3}$/.test(currency) ? currency : undefined;
+}
+
+function validPricePair(price: unknown, currency: unknown): price is number {
+  return typeof price === 'number' && Number.isFinite(price) && price >= 0
+    && price <= 9_999_999_999.99 && Number(price.toFixed(2)) === price
+    && Boolean(currencyCode(currency));
+}
+
 export type ScanTicketFields = Partial<Pick<TripTicket, keyof typeof ticketFieldLabels>> & {
-  metadata?: Partial<Record<keyof typeof flightFields | keyof typeof transitFields, string>>;
+  price?: number;
+  currency?: string;
+  metadata?: Partial<Record<
+    keyof typeof flightFields | keyof typeof transitFields | keyof typeof hotelFields,
+    string
+  >>;
 };
 
 export interface ScanTicketUpdate {
@@ -265,11 +286,15 @@ function mergeFlightDrafts(drafts: TravelDocumentDraft[]): TravelDocumentDraft {
 
   const priced = drafts.filter(({ price }) => price != null);
   const pricePairs = new Set(priced.map(({ price, currency }) =>
-    `${price}:${normalized(currency || 'EUR')}`,
+    `${price}:${currencyCode(currency) ?? ''}`,
   ));
-  if (pricePairs.size === 1 && priced.length) {
+  if (priced.some(({ price, currency }) => !validPricePair(price, currency))) {
+    merged.price = null;
+    merged.currency = null;
+    hasConflicts = true;
+  } else if (pricePairs.size === 1 && priced.length) {
     merged.price = priced[0].price;
-    merged.currency = priced[0].currency;
+    merged.currency = currencyCode(priced[0].currency);
   } else if (pricePairs.size > 1) {
     merged.price = null;
     merged.currency = null;
@@ -327,11 +352,18 @@ export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTick
     const holder = update.ticket.ticket_type === 'flight'
       ? flightHolderKey(drafts[index].holder_name)
       : normalized(drafts[index].holder_name);
+    const proposed = new Map(
+      Object.entries(update.fields).flatMap(([key, value]) => key === 'metadata'
+        ? Object.entries(value ?? {}).map(([metadataKey, metadataValue]) => [
+          `metadata.${metadataKey}`, String(metadataValue),
+        ])
+        : value == null ? [] : [[key, String(value)]]),
+    );
     const group = byTicket.get(update.ticket.id);
     if (!group) {
       byTicket.set(update.ticket.id, {
         holder,
-        proposed: new Map(update.preview.map(({ label, value }) => [label, value])),
+        proposed,
         ambiguous: false,
       });
       return;
@@ -339,9 +371,9 @@ export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTick
 
     // Multiple documents can enrich a ticket when they name one traveler and agree on overlapping fields.
     if (!holder || holder !== group.holder) group.ambiguous = true;
-    for (const { label, value } of update.preview) {
-      if (group.proposed.has(label) && group.proposed.get(label) !== value) group.ambiguous = true;
-      group.proposed.set(label, value);
+    for (const [key, value] of proposed) {
+      if (group.proposed.has(key) && group.proposed.get(key) !== value) group.ambiguous = true;
+      group.proposed.set(key, value);
     }
   });
   return updates.map((update) => update && !byTicket.get(update.ticket.id)?.ambiguous ? update : undefined);
@@ -378,13 +410,26 @@ export function proposeScanUpdate(ticket: TripTicket, draft: TravelDocumentDraft
 
   const labels: Record<string, string> = ticket.ticket_type === 'flight'
     ? flightFields
-    : ticket.ticket_type === 'transit' ? transitFields : {};
+    : ticket.ticket_type === 'transit' ? transitFields
+      : ticket.ticket_type === 'hotel' ? hotelFields : {};
   for (const [key, label] of Object.entries(labels)) {
     const value = draft.metadata[key];
     if (!ticket.metadata[key] && typeof value === 'string' && value.trim()) {
       (fields.metadata ??= {})[key as keyof NonNullable<ScanTicketFields['metadata']>] = value;
-      preview.push({ label, value });
+      preview.push({
+        label,
+        value: key === 'wifi_password' ? '••••••••' : value,
+      });
     }
+  }
+  const currency = currencyCode(draft.currency);
+  if (ticket.price == null && validPricePair(draft.price, currency)) {
+    fields.price = draft.price;
+    fields.currency = currency;
+    preview.push({
+      label: 'wallet.field_price_paid',
+      value: `${draft.price.toFixed(2)} ${currency}`,
+    });
   }
   return { ticket, fields, preview };
 }

@@ -40,6 +40,12 @@ logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_PDF_PAGES = 20
+WIFI_SSID_LABEL = re.compile(
+    r"(?im)^\s*(?:(?:hotel[\s-]+)?(?:wi[\s-]?fi|wlan)(?:[\s-]*(?:network(?:\s+name)?|netzwerk(?:name)?|ssid|name))?|ssid|hotel[\s-]+network(?:\s+name)?)\s*[:=]\s*([^\r\n]+)"
+)
+WIFI_PASSWORD_LABEL = re.compile(
+    r"(?im)^\s*(?:(?:hotel[\s-]+)?(?:wi[\s-]?fi|wlan)(?:[\s-]+(?:network|netzwerk))?[\s-]*(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)|(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)(?:\s+(?:for|of)\s+(?:the\s+)?)?[\s-]*(?:wi[\s-]?fi|wlan))\s*[:=]\s*([^\r\n]+)"
+)
 
 
 def detect_magic_type(content: bytes) -> str | None:
@@ -886,6 +892,14 @@ def classify_text_document(
         "guest",
         "huesped",
     )
+    wifi_ssid_match = WIFI_SSID_LABEL.search(text)
+    wifi_password_match = WIFI_PASSWORD_LABEL.search(text)
+    wifi_ssid = wifi_ssid_match.group(1).strip() if wifi_ssid_match else None
+    wifi_password = (
+        wifi_password_match.group(1).strip() if wifi_password_match else None
+    )
+    wifi_ssid = wifi_ssid or None
+    wifi_password = wifi_password or None
     attraction_keywords = (
         "museum",
         "museo",
@@ -945,6 +959,8 @@ def classify_text_document(
         r"\bbooking\s*(?:ref|reference|code|number)\b", "", text_lower
     )
     score_hotel = sum(1 for k in hotel_keywords if k in hotel_clean_text)
+    if wifi_ssid or wifi_password:
+        score_hotel += 2
     score_attraction = sum(1 for k in attraction_keywords if k in text_lower)
     score_transit = sum(1 for k in transit_keywords if k in text_lower)
 
@@ -1309,14 +1325,23 @@ def classify_text_document(
             text,
             re.IGNORECASE,
         )
-        if hotel_m and not re.search(
-            r"\b(?:reservation|confirmation|booking)\b",
-            hotel_m.group(1),
-            re.IGNORECASE,
+        if (
+            hotel_m
+            and not re.search(
+                r"\b(?:reservation|confirmation|booking)\b",
+                hotel_m.group(1),
+                re.IGNORECASE,
+            )
+            and not (
+                WIFI_SSID_LABEL.search(hotel_m.group(0))
+                or WIFI_PASSWORD_LABEL.search(hotel_m.group(0))
+            )
         ):
             hotel_name = hotel_m.group(1).strip()[:60]
         else:
             for line in lines[:8]:
+                if WIFI_SSID_LABEL.search(line) or WIFI_PASSWORD_LABEL.search(line):
+                    continue
                 if re.search(
                     r"\b(?:reservation|confirmation|booking)\b", line, re.IGNORECASE
                 ):
@@ -1330,6 +1355,8 @@ def classify_text_document(
                     break
         if not hotel_name and lines:
             for line in lines[:5]:
+                if WIFI_SSID_LABEL.search(line) or WIFI_PASSWORD_LABEL.search(line):
+                    continue
                 if not re.search(
                     r"\b(?:reservation|confirmation|booking)\b", line, re.IGNORECASE
                 ):
@@ -1462,11 +1489,16 @@ def classify_text_document(
         hotel_addr = addr_m.group(1).strip() if addr_m else None
 
         price_m = re.search(
-            r"\b(?:Total\s*Price|Total|Price|Precio)[:\s#]*(?:(?:EUR|USD|GBP|€|\$|£)\s*)?(\d+(?:[.,]\d{2})?)",
+            r"\b(?:Total\s*Price|Total|Price|Precio)[:\s#]*(?:(EUR|USD|GBP|[A-Z]{3}|€|\$|£)\s*)?(\d+(?:[.,]\d{2})?)",
             text,
             re.IGNORECASE,
         )
-        hotel_price = float(price_m.group(1).replace(",", ".")) if price_m else None
+        hotel_price = float(price_m.group(2).replace(",", ".")) if price_m else None
+        currency_token = price_m.group(1).upper() if price_m and price_m.group(1) else ""
+        hotel_currency = {
+            "€": "EUR",
+            "£": "GBP",
+        }.get(currency_token, currency_token if re.fullmatch(r"[A-Z]{3}", currency_token) else None)
 
         conf.update({"ticket_type": 0.85, "title": 0.75})
         if access_code:
@@ -1480,6 +1512,7 @@ def classify_text_document(
             seat_or_room=hotel_room,
             location_or_venue=hotel_addr,
             price=hotel_price,
+            currency=hotel_currency if price_m else "EUR",
             start_time=f"{check_in_date}T{checkin_hour}:00" if check_in_date else None,
             end_time=f"{check_out_date}T{checkout_hour}:00" if check_out_date else None,
             metadata={
@@ -1492,6 +1525,8 @@ def classify_text_document(
                 "check_out_hour": checkout_hour,
                 "departure_hour": checkin_hour,
                 "arrival_hour": checkout_hour,
+                "wifi_ssid": wifi_ssid,
+                "wifi_password": wifi_password,
             },
             field_confidence=conf,
             warnings=["Extracted room access code requires verification"]
@@ -2282,6 +2317,14 @@ async def scan_travel_document(
             logger.debug(f"EML parsing fallback: {e}")
 
     if llm_session is not None and magic == "text/plain" and text_str.strip():
+        wifi_lines = [line for line in text_str.splitlines() if line.strip()]
+        if wifi_lines and all(
+            WIFI_SSID_LABEL.search(line) or WIFI_PASSWORD_LABEL.search(line)
+            for line in wifi_lines
+        ):
+            draft = classify_text_document(text_str, trip_start_year)
+            if draft.metadata.get("wifi_ssid") or draft.metadata.get("wifi_password"):
+                return [draft], text_str[:400]
         return await _extract_wallet_bookings(
             text_str, trip_start_year, llm_session
         ), text_str[:400]

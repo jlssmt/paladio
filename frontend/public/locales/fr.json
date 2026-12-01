@@ -4405,6 +4405,8 @@
     "origin_fallback": "Origine",
     "parsing_credentials": "ANALYSE DES TITRES… DÉCODAGE DES CODES-BARRES",
     "parsing_subtitle": "Extraction déterministe des données BCBP & dossiers de réservation",
+    "paste_or_type_text_label": "Collez ou saisissez le texte de réservation",
+    "scan_text_btn": "Analyser et vérifier le texte",
     "pass": "PASS",
     "passenger": "PASSAGER",
     "persisting_to_wallet": "ENREGISTREMENT DANS LE PORTEFEUILLE…",

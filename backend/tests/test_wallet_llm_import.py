@@ -13,6 +13,30 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 
+@pytest.mark.parametrize("llm_enabled", [False, True])
+async def test_labeled_standalone_wifi_text_uses_rules_in_both_modes(monkeypatch, llm_enabled):
+    get_model = AsyncMock()
+    monkeypatch.setattr(LLMService, "get_model_async", get_model)
+    text = (
+        "Hotel network: Synthetic Guest Network\n"
+        "WLAN-Passwort: TEST_ONLY_WIFI_VALUE"
+    )
+
+    drafts, excerpt = await scanner.scan_travel_document(
+        text.encode(),
+        "wallet.txt",
+        llm_session=AsyncMock() if llm_enabled else None,
+    )
+
+    assert excerpt == text
+    assert len(drafts) == 1
+    assert drafts[0].ticket_type == "hotel"
+    assert drafts[0].metadata["wifi_ssid"] == "Synthetic Guest Network"
+    assert drafts[0].metadata["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+    assert "TEST_ONLY_WIFI_VALUE" not in drafts[0].title
+    get_model.assert_not_awaited()
+
+
 @pytest.mark.parametrize("source", ["pdf", "screenshot", "text", "email", "rules"])
 async def test_wallet_scan_returns_booking_drafts(monkeypatch, source):
     routes = [("FRA", "MAD"), ("MAD", "LIS"), ("LIS", "MAD"), ("MAD", "FRA")]
