@@ -6,6 +6,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { OptimizationResult, DayOutput, ScheduledPoi } from '../types/domain';
 import { apiFetch } from '../utils/api';
 import { notify } from '../utils/notify';
+import { getScheduledPoiTimes } from '../utils/date';
+import { getHotelStayLabels, getHotelStopTime } from '../utils/hotelTimeline';
 import { PoiCategoryBadge } from './PoiCategoryBadge';
 import { TransitLegView, TransitRecommendationCard } from './TransitLegView';
 import { Spinner, LightningIcon, InfoIcon } from './icons';
@@ -229,6 +231,8 @@ export function TripTimeline({
     return <div style={{ padding: '1rem', color: 'var(--color-muted)' }}>{t('transit.no_route_data')}</div>;
   }
 
+  const hotelStayLabels = getHotelStayLabels(currentItinerary, days, undefined, [], t);
+
   return (
     <div style={{ padding: '1rem' }}>
       {/* Discrete Toolbar Upgrade Action */}
@@ -393,6 +397,9 @@ export function TripTimeline({
                   {t('transit.day_anchor', { anchor: dayObj.anchor })}
                 </span>
               )}
+              {hotelStayLabels.get(dayObj.day)?.map((label) => (
+                <div key={label} className="font-mono text-xs text-muted">{label}</div>
+              ))}
             </div>
 
             {/* Daily Transit Pass Advisory Banner */}
@@ -502,8 +509,9 @@ export function TripTimeline({
             {/* Waypoints & Inter-POI Transit Steps */}
             {path.map((scheduledPoi: ScheduledPoi, pIdx: number) => {
               const name = scheduledPoi.poi?.name || t('transit.unknown_waypoint');
-              const time = scheduledPoi.scheduled_start || scheduledPoi.arrival_time || '--:--';
-              const duration = scheduledPoi.poi?.duration_mins ? `${scheduledPoi.poi.duration_mins}m` : '';
+              const hotelStopTime = getHotelStopTime(path, pIdx, getScheduledPoiTimes(scheduledPoi), t);
+              const time = hotelStopTime ?? (scheduledPoi.scheduled_start || scheduledPoi.arrival_time || '--:--');
+              const duration = hotelStopTime === undefined && scheduledPoi.poi?.duration_mins ? `${scheduledPoi.poi.duration_mins}m` : '';
               const category = scheduledPoi.poi?.category;
               const isLast = pIdx === path.length - 1;
               const transitFromPrev = scheduledPoi.transit_from_previous;

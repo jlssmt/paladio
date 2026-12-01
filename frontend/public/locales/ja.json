@@ -4601,6 +4601,9 @@
     "wind_value": "風速: {value} km/h"
   },
   "workspace": {
+    "hotel_arrive_time": "{time} 到着",
+    "hotel_back_time": "{time} 帰着",
+    "hotel_leave_time": "{time} 出発",
     "add_poi": "カスタムスポットを追加",
     "airport_name_fallback": "{query} 空港",
     "all_days_reoptimized_title": "全日程を再最適化しました",

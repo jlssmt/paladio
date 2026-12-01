@@ -18,11 +18,13 @@ import { SaveToCollectionMenu } from './SaveToCollectionMenu';
 import { AddPoiModal } from './AddPoiModal';
 import { Modal } from '@/components/Modal';
 import { useTripCollections } from '@/hooks/useTripCollections';
+import { useTripTickets } from '@/hooks/useTripTickets';
 import { getApiBaseUrl, getAuthToken, downloadCityPoisApi, fetchCityPoisStatusApi } from '@/utils/api';
 import { hydrateDayTransitIndices } from '@/utils/transitFetch';
 import { autoFillDayItineraryHours } from '@/utils/itinerarySchedule';
 import { notify } from '@/utils/notify';
 import { formatTransitDuration, getScheduledPoiTimes, getPoiOpeningHours } from '@/utils/date';
+import { getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
@@ -1417,6 +1419,11 @@ export function TripUnifiedSidebar({
   onClearSpatialCircle,
 }: TripUnifiedSidebarProps) {
   const { t, locale } = useTranslation();
+  const { tickets } = useTripTickets(tripId || '');
+  const hotelStayLabels = useMemo(
+    () => getHotelStayLabels(itinerary, days, tripStartDate, tickets.filter((ticket) => ticket.trip_id === tripId), t),
+    [itinerary, days, tripStartDate, tickets, tripId, t],
+  );
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   const destCurrencyMeta = useDestinationCurrency(destinationCity);
@@ -3661,6 +3668,10 @@ export function TripUnifiedSidebar({
                             </span>
                           </div>
 
+                          {hotelStayLabels.get(dayObj.day)?.map((label) => (
+                            <div key={label} className="font-mono text-muted text-xs">{label}</div>
+                          ))}
+
                           {/* Empty day drop slot */}
                           {path.length === 0 && (
                             <div
@@ -3688,7 +3699,7 @@ export function TripUnifiedSidebar({
                           {path.map((scheduledPoi: ScheduledPoi, poiIdx: number) => {
                             const p = scheduledPoi.poi;
                             const prevPoi = poiIdx > 0 ? path[poiIdx - 1]?.poi : null;
-                            const { start: startTime, end: endTime } = getScheduledPoiTimes(scheduledPoi);
+                            const times = getScheduledPoiTimes(scheduledPoi);
                             const transitFromPrev = scheduledPoi.transit_from_previous;
                             const stopNum = String(poiIdx + 1).padStart(2, '0');
                             const anchorInfo = checkFixedAnchor(scheduledPoi, poiIdx, path.length, dayObj.day, days.length);
@@ -3827,8 +3838,9 @@ export function TripUnifiedSidebar({
                                     id={p?.id}
                                     name={p?.name || t('sidebar.scheduled_place_fallback')}
                                     category={p?.category}
-                                    startTime={startTime}
-                                    endTime={endTime}
+                                    startTime={times.start}
+                                    endTime={times.end}
+                                    hotelStopTime={getHotelStopTime(path, poiIdx, times, t)}
                                     durationMins={p?.duration_mins}
                                     costEur={p?.cost_eur}
                                     city={destinationCity}

@@ -4601,6 +4601,9 @@
     "wind_value": "풍속: {value} km/h"
   },
   "workspace": {
+    "hotel_arrive_time": "{time} 도착",
+    "hotel_back_time": "{time} 복귀",
+    "hotel_leave_time": "{time} 출발",
     "add_poi": "사용자 지정 장소 추가",
     "airport_name_fallback": "{query} 공항",
     "all_days_reoptimized_title": "전체 일자 재최적화 완료",

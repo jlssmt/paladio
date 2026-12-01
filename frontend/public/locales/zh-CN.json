@@ -4601,6 +4601,9 @@
     "wind_value": "风速：{value} 公里/小时"
   },
   "workspace": {
+    "hotel_arrive_time": "{time} 到达",
+    "hotel_back_time": "{time} 返回",
+    "hotel_leave_time": "{time} 出发",
     "add_poi": "添加自定义景点",
     "airport_name_fallback": "{query} 机场",
     "all_days_reoptimized_title": "全部天数已重新优化",

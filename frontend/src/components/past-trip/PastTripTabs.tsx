@@ -8,11 +8,13 @@ import { BalancesWidget } from '@/components/trip-workspace/costs/BalancesWidget
 import { CategoryBreakdownWidget } from '@/components/trip-workspace/costs/CategoryBreakdownWidget';
 import { TripPhotosView } from '@/components/trip-workspace/TripPhotosView';
 import type { TripParticipant, TripSettlement } from '@/hooks/useTrips';
+import type { TripTicket } from '@/hooks/useTripTickets';
 import type { DisplayExpenseItem } from '@/components/trip-workspace/costs/ExpenseRow';
 
 import { MinimalistPoiCard } from '@/components/trip-workspace/MinimalistPoiCard';
 import { getScheduledPoiTimes } from '@/utils/date';
-import type { ScheduledPoi, TripPhotoItem } from '@/types/domain';
+import { getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
+import type { RouteItineraryData, TripPhotoItem } from '@/types/domain';
 
 export type PastTripTabId = 'about' | 'itinerary' | 'costs' | 'photos';
 
@@ -23,6 +25,8 @@ interface PastTripTabsProps {
   notes: string;
   onSaveDescriptionAndNotes: (desc: string, notes: string) => Promise<boolean>;
   itineraryData: unknown;
+  tripStartDate?: string;
+  tickets: TripTicket[];
   selectedDay: number | null;
   participants: TripParticipant[];
   settlement: TripSettlement | null;
@@ -41,6 +45,8 @@ export function PastTripTabs({
   notes,
   onSaveDescriptionAndNotes,
   itineraryData,
+  tripStartDate,
+  tickets,
   selectedDay,
   participants,
   settlement,
@@ -101,35 +107,14 @@ export function PastTripTabs({
     setIsEditing(false);
   };
 
-  // Extract day stops for Itinerary tab
-  const daysList = React.useMemo(() => {
-    const itin = itineraryData as {
-      days?: Array<{
-        day?: number;
-        theme?: string;
-        itinerary?: {
-          path?: Array<{
-            poi?: {
-              id?: string;
-              name?: string;
-              category?: string;
-              address?: string;
-              duration_mins?: number;
-              cost_eur?: number;
-            };
-            arrival_time?: string;
-            departure_time?: string;
-          }>;
-        };
-      }>;
-    } | null | undefined;
-
-    return itin?.days || [];
-  }, [itineraryData]);
+  const itinerary = itineraryData as RouteItineraryData | null | undefined;
+  const daysList = itinerary?.days;
+  const hotelStayLabels = getHotelStayLabels(itinerary, daysList || [], tripStartDate, tickets, t);
 
   const filteredDays = React.useMemo(() => {
-    if (selectedDay === null) return daysList;
-    return daysList.filter((d, idx) => {
+    const days = daysList || [];
+    if (selectedDay === null) return days;
+    return days.filter((d, idx) => {
       const dNum = typeof d.day === 'number' ? d.day : idx + 1;
       return dNum === selectedDay;
     });
@@ -441,7 +426,7 @@ export function PastTripTabs({
             </div>
           ) : (
             filteredDays.map((day, idx) => {
-              const dayNum = typeof day.day === 'number' ? day.day : idx + 1;
+              const dayNum = day.day ?? selectedDay ?? idx + 1;
               const path = day.itinerary?.path || [];
 
               return (
@@ -475,13 +460,17 @@ export function PastTripTabs({
                     </span>
                   </div>
 
+                  {hotelStayLabels.get(dayNum)?.map((label) => (
+                    <div key={label} className="font-mono text-muted text-xs">{label}</div>
+                  ))}
+
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                     {path.map((step, sIdx) => {
                       const p = step.poi;
-                      const { start: startTime, end: endTime } = getScheduledPoiTimes(step as unknown as ScheduledPoi);
+                      const times = getScheduledPoiTimes(step);
                       const stopNum = String(sIdx + 1).padStart(2, '0');
-                      const effectiveStartTime = startTime !== '--:--' ? startTime : step.arrival_time;
-                      const effectiveEndTime = endTime !== '--:--' ? endTime : step.departure_time;
+                      const effectiveStartTime = times.start !== '--:--' ? times.start : step.arrival_time;
+                      const effectiveEndTime = times.end !== '--:--' ? times.end : step.departure_time;
 
                       return (
                         <React.Fragment key={p?.name ? `${p.name}-${sIdx}` : `step-${sIdx}`}>
@@ -511,6 +500,7 @@ export function PastTripTabs({
                             category={p?.category}
                             startTime={effectiveStartTime}
                             endTime={effectiveEndTime}
+                            hotelStopTime={getHotelStopTime(path, sIdx, times, t)}
                             durationMins={p?.duration_mins}
                             costEur={p?.cost_eur}
                             city={destination}

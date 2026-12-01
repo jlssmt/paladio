@@ -521,6 +521,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
 
         daysOutputList.push({
           day: dayNumber,
+          date: day.date,
           theme: (day as unknown as { theme?: string }).theme,
           itinerary: day.itinerary as DayOutput['itinerary'],
           flight_info: day.flight_info as DayOutput['flight_info'],

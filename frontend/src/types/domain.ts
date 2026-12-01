@@ -109,6 +109,7 @@ export interface FlightInfo {
 
 export interface DayOutput {
     day: number;
+    date?: string;
     itinerary: DailyItinerary;
     flight_info?: FlightInfo;
     inbound_flight?: FlightInfo;
@@ -117,7 +118,24 @@ export interface DayOutput {
     anchor?: string;
 }
 
-export interface OptimizationResult {
+interface HotelStay {
+    name?: string | null;
+    check_in_date?: string | null;
+    check_in_time?: string | null;
+    check_out_date?: string | null;
+    check_out_time?: string | null;
+}
+
+interface HotelStayFields {
+    hotel?: HotelStay | null;
+    travel_constraints?: {
+        start_date?: string;
+        hotel?: HotelStay | null;
+        booking_anchors?: { hotel?: HotelStay | null } | null;
+    };
+}
+
+export interface OptimizationResult extends HotelStayFields {
     is_upgraded?: boolean;
     metadata: {
         engine: string;
@@ -126,10 +144,9 @@ export interface OptimizationResult {
         transit_upgraded?: boolean;
         [key: string]: unknown;
     };
-    travel_constraints?: {
+    travel_constraints?: HotelStayFields['travel_constraints'] & {
         origin_city?: string;
         destination_city?: string;
-        start_date?: string;
         end_date?: string;
         budget_usd?: number;
         [key: string]: unknown;
@@ -154,7 +171,7 @@ export interface ManualConstraints {
     nodes?: Array<{ poi_id: string; mandatory?: boolean; min_duration_minutes?: number }>;
 }
 
-export interface RouteItineraryData {
+export interface RouteItineraryData extends HotelStayFields {
   metadata?: {
     engine?: string;
     version?: string;
@@ -163,6 +180,7 @@ export interface RouteItineraryData {
   };
   days?: Array<{
     day: number;
+    date?: string;
     theme?: string;
     anchor?: string;
     flight_info?: {
@@ -275,4 +293,3 @@ export interface PoiDetail {
   photos: PoiPhotoItem[];
   transit_info?: PoiTransitInfo | null;
 }
-

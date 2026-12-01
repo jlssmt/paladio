@@ -4601,6 +4601,9 @@
     "wind_value": "Wind: {value} km/h"
   },
   "workspace": {
+    "hotel_arrive_time": "Arrive {time}",
+    "hotel_back_time": "Back {time}",
+    "hotel_leave_time": "Leave {time}",
     "add_poi": "Add Custom POI",
     "airport_name_fallback": "{query} Airport",
     "all_days_reoptimized_title": "All Days Re-optimized",

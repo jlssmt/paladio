@@ -520,6 +520,8 @@ export function PastTripRecap({ trip, onTripUpdated }: PastTripRecapProps) {
                 notes={notes}
                 onSaveDescriptionAndNotes={handleSaveDescriptionAndNotes}
                 itineraryData={trip.itinerary_data}
+                tripStartDate={trip.start_date}
+                tickets={tickets.filter((ticket) => ticket.trip_id === tripId)}
                 selectedDay={selectedDay}
                 participants={trip.participants || []}
                 settlement={settlement}

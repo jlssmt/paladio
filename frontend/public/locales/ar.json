@@ -4601,6 +4601,9 @@
     "wind_value": "الرياح: {value} كم/س"
   },
   "workspace": {
+    "hotel_arrive_time": "الوصول {time}",
+    "hotel_back_time": "العودة {time}",
+    "hotel_leave_time": "المغادرة {time}",
     "add_poi": "إضافة معلم مخصص",
     "airport_name_fallback": "مطار {query}",
     "all_days_reoptimized_title": "تمت إعادة تحسين جميع الأيام",
