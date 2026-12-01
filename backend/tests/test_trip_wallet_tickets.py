@@ -5,8 +5,32 @@ from sqlalchemy import select
 
 from app.core.wallet_encryption import decrypt_wallet_secret
 from app.db.models import TripTicketModel
-from app.services.travel_document_scanner import parse_iata_bcbp
+from app.services.travel_document_scanner import (
+    classify_text_document,
+    parse_iata_bcbp,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def test_rules_scan_extracts_explicit_hotel_wifi_without_booking_header():
+    standalone = classify_text_document("WLAN-Passwort: TEST_ONLY_WIFI_VALUE")
+    assert standalone.ticket_type == "hotel"
+    assert standalone.metadata["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+    assert "TEST_ONLY_WIFI_VALUE" not in standalone.title
+
+    labeled_network = classify_text_document(
+        "Hotel network: Synthetic Guest Network\n"
+        "Wi-Fi password: TEST_ONLY_WIFI_VALUE"
+    )
+    assert labeled_network.ticket_type == "hotel"
+    assert labeled_network.metadata["wifi_ssid"] == "Synthetic Guest Network"
+    assert labeled_network.metadata["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+
+    unrelated = classify_text_document(
+        "Website account password: TEST_ONLY_ACCOUNT_VALUE"
+    )
+    assert unrelated.ticket_type != "hotel"
+    assert "wifi_password" not in unrelated.metadata
 
 
 @pytest.mark.asyncio

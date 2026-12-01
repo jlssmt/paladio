@@ -4393,6 +4393,8 @@
     "origin_fallback": "Origin",
     "parsing_credentials": "PARSING CREDENTIALS… DECODING BARCODES",
     "parsing_subtitle": "Extracting BCBP payloads & booking records deterministically",
+    "paste_or_type_text_label": "Paste or type booking text",
+    "scan_text_btn": "Scan and review text",
     "pass": "PASS",
     "passenger": "PASSENGER",
     "persisting_to_wallet": "PERSISTING TO WALLET…",

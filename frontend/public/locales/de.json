@@ -4393,6 +4393,8 @@
     "origin_fallback": "Startort",
     "parsing_credentials": "TICKETDATEN WERDEN ANALYSIERT… BARCODES WERDEN DEKODIERT",
     "parsing_subtitle": "BCBP-Payloads & Buchungsdatensätze werden deterministisch extrahiert",
+    "paste_or_type_text_label": "Buchungstext einfügen oder eingeben",
+    "scan_text_btn": "Text scannen und prüfen",
     "pass": "PASS",
     "passenger": "PASSAGIER",
     "persisting_to_wallet": "IM WALLET SPEICHERN…",

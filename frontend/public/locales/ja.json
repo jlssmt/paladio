@@ -4393,6 +4393,8 @@
     "origin_fallback": "出発地",
     "parsing_credentials": "証票を解析中… バーコードをデコードしています",
     "parsing_subtitle": "BCBP データと予約記録を決定的に抽出中",
+    "paste_or_type_text_label": "予約内容を貼り付けるか入力",
+    "scan_text_btn": "テキストをスキャンして確認",
     "pass": "パス",
     "passenger": "搭乗者",
     "persisting_to_wallet": "ウォレットに保存中…",

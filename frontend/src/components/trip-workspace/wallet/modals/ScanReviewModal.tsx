@@ -104,6 +104,11 @@ function ScanReviewDialog({
     });
   };
 
+  const handleMetadataChange = (index: number, key: string, value: string) => {
+    const metadata = { ...(editedDrafts[index].metadata || {}), [key]: value || null };
+    handleFieldChange(index, 'metadata', metadata);
+  };
+
   const handleTypeChange = (index: number, newType: TicketType) => {
     setEditedDrafts((prev) => {
       const updated = [...prev];
@@ -422,6 +427,31 @@ function ScanReviewDialog({
                     />
                   </div>
                 </div>
+
+                {draft.ticket_type === 'hotel' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <label style={labelStyle}>
+                      {t('wallet.field_wifi_ssid')}
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={String(draft.metadata?.wifi_ssid || '')}
+                        onChange={(e) => handleMetadataChange(idx, 'wifi_ssid', e.target.value)}
+                        style={inputStyle}
+                      />
+                    </label>
+                    <label style={labelStyle}>
+                      {t('wallet.field_wifi_password')}
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={String(draft.metadata?.wifi_password || '')}
+                        onChange={(e) => handleMetadataChange(idx, 'wifi_password', e.target.value)}
+                        style={inputStyle}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
             );
           })}
