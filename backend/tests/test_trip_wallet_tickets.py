@@ -70,6 +70,21 @@ def test_scan_update_price_requires_a_valid_amount_currency_pair():
             TripTicketScanUpdate.model_validate({**base, **pair})
 
 
+def test_scan_update_accepts_explicit_hotel_wifi_metadata():
+    update = TripTicketScanUpdate.model_validate({
+        "upload_id": "scan",
+        "expected_updated_at": "timestamp",
+        "metadata": {
+            "wifi_ssid": "Synthetic Guest Network",
+            "wifi_password": "TEST_ONLY_WIFI_VALUE",
+        },
+    })
+    assert update.metadata == {
+        "wifi_ssid": "Synthetic Guest Network",
+        "wifi_password": "TEST_ONLY_WIFI_VALUE",
+    }
+
+
 @pytest.mark.asyncio
 async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
     async_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
@@ -298,6 +313,38 @@ async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
         hotel_url, json=hotel_update, headers=owner_headers
     )).json() == hotel_after
 
+    wifi_update = {
+        "upload_id": hotel_upload,
+        "expected_updated_at": hotel_after["updated_at"],
+        "metadata": {
+            "wifi_ssid": "Synthetic Guest Network",
+            "wifi_password": "TEST_ONLY_WIFI_VALUE",
+        },
+    }
+    saved_wifi = await async_client.post(
+        hotel_url, json=wifi_update, headers=owner_headers
+    )
+    assert saved_wifi.status_code == 200
+    hotel_with_wifi = saved_wifi.json()
+    assert hotel_with_wifi["metadata"]["wifi_ssid"] == "Synthetic Guest Network"
+    assert hotel_with_wifi["metadata"]["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+    assert (await async_client.post(
+        hotel_url, json=wifi_update, headers=owner_headers
+    )).json() == hotel_with_wifi
+
+    conflict_wifi = {
+        **wifi_update,
+        "expected_updated_at": hotel_with_wifi["updated_at"],
+        "metadata": {**wifi_update["metadata"], "wifi_password": "OTHER_TEST_ONLY_VALUE"},
+    }
+    wifi_conflict = await async_client.post(
+        hotel_url, json=conflict_wifi, headers=owner_headers
+    )
+    assert wifi_conflict.status_code == 409
+    assert (await async_client.get(
+        f"{tickets_url}/{hotel_before['id']}", headers=owner_headers
+    )).json() == hotel_with_wifi
+
     replacement_upload = await save_temp_upload(
         b"replacement hotel receipt", "replacement.pdf", "application/pdf",
         trip_id, hotel_before["created_by"],
@@ -306,7 +353,7 @@ async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
         hotel_url,
         json={
             "upload_id": replacement_upload,
-            "expected_updated_at": hotel_after["updated_at"],
+            "expected_updated_at": hotel_with_wifi["updated_at"],
             "price": 80,
             "currency": "EUR",
         },
@@ -315,7 +362,28 @@ async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
     assert replacement.status_code == 409
     assert (await async_client.get(
         f"{tickets_url}/{hotel_before['id']}", headers=owner_headers
-    )).json() == hotel_after
+    )).json() == hotel_with_wifi
+
+
+def test_rules_scan_extracts_explicit_hotel_wifi_without_booking_header():
+    standalone = classify_text_document("WLAN-Passwort: TEST_ONLY_WIFI_VALUE")
+    assert standalone.ticket_type == "hotel"
+    assert standalone.metadata["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+    assert "TEST_ONLY_WIFI_VALUE" not in standalone.title
+
+    labeled_network = classify_text_document(
+        "Hotel network: Synthetic Guest Network\n"
+        "Wi-Fi password: TEST_ONLY_WIFI_VALUE"
+    )
+    assert labeled_network.ticket_type == "hotel"
+    assert labeled_network.metadata["wifi_ssid"] == "Synthetic Guest Network"
+    assert labeled_network.metadata["wifi_password"] == "TEST_ONLY_WIFI_VALUE"
+
+    unrelated = classify_text_document(
+        "Website account password: TEST_ONLY_ACCOUNT_VALUE"
+    )
+    assert unrelated.ticket_type != "hotel"
+    assert "wifi_password" not in unrelated.metadata
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ export function WalletDropzone({
 }: WalletDropzoneProps) {
   const { t } = useTranslation();
   const [isDragOver, setIsDragOver] = useState(false);
+  const [rawText, setRawText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDragEnter = (e: React.DragEvent) => {
@@ -41,11 +42,16 @@ export function WalletDropzone({
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
+    if (isScanning) return;
 
-    if (!isScanning && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const files = Array.from(e.dataTransfer.files);
       onFilesSelected(files);
+      return;
     }
+
+    const text = e.dataTransfer.getData('text/plain');
+    if (text.trim() && onRawTextPasted) onRawTextPasted(text);
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -66,14 +72,16 @@ export function WalletDropzone({
       return;
     }
 
-    const text = e.clipboardData.getData('text');
-    if (text && text.trim().length > 10 && onRawTextPasted) {
+    const text = e.clipboardData.getData('text/plain');
+    if (text.trim() && onRawTextPasted) {
       onRawTextPasted(text);
     }
   };
 
   return (
+    <>
     <div
+      data-testid="wallet-dropzone"
       tabIndex={0}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
@@ -84,6 +92,7 @@ export function WalletDropzone({
         if (!isScanning) fileInputRef.current?.click();
       }}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           if (!isScanning) fileInputRef.current?.click();
@@ -215,5 +224,55 @@ export function WalletDropzone({
         </>
       )}
     </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '6px' }}>
+        <label
+          htmlFor="wallet-raw-text"
+          style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-primary, #1A2B32)' }}
+        >
+          {t('wallet.paste_or_type_text_label')}
+        </label>
+        <textarea
+          id="wallet-raw-text"
+          value={rawText}
+          onChange={(e) => setRawText(e.target.value)}
+          disabled={isScanning}
+          rows={4}
+          style={{
+            width: '100%',
+            boxSizing: 'border-box',
+            resize: 'vertical',
+            background: 'var(--color-surface-card, #FFFFFF)',
+            border: '1px solid var(--color-border, #E2D9CC)',
+            borderRadius: '8px',
+            padding: '10px 12px',
+            color: 'var(--color-text-primary, #1A2B32)',
+            fontSize: '13px',
+            lineHeight: 1.5,
+          }}
+        />
+        <button
+          type="button"
+          disabled={isScanning || !rawText.trim() || !onRawTextPasted}
+          onClick={() => {
+            if (!isScanning && rawText.trim() && onRawTextPasted) onRawTextPasted(rawText);
+          }}
+          style={{
+            alignSelf: 'flex-start',
+            background: 'var(--color-accent-primary, #0F4C5C)',
+            border: 'none',
+            borderRadius: '6px',
+            padding: '8px 14px',
+            color: '#FFFFFF',
+            fontSize: '12px',
+            fontWeight: 700,
+            cursor: isScanning || !rawText.trim() ? 'not-allowed' : 'pointer',
+            opacity: isScanning || !rawText.trim() ? 0.6 : 1,
+          }}
+        >
+          {t('wallet.scan_text_btn')}
+        </button>
+      </div>
+    </>
   );
 }

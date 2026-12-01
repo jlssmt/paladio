@@ -220,7 +220,10 @@ class TripTicketScanUpdate(BaseModel):
     price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     currency: str | None = Field(None, max_length=3)
     metadata: dict[
-        Literal["gate", "terminal", "boarding_time", "coach", "platform"],
+        Literal[
+            "gate", "terminal", "boarding_time", "coach", "platform",
+            "wifi_ssid", "wifi_password",
+        ],
         str,
     ] = Field(default_factory=dict)
 

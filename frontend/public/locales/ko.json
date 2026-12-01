@@ -4405,6 +4405,8 @@
     "origin_fallback": "출발지",
     "parsing_credentials": "자격 증명 파싱 중… 바코드 해독 중",
     "parsing_subtitle": "BCBP 페이로드 및 예약 기록을 결정론적으로 추출하는 중",
+    "paste_or_type_text_label": "예약 내용을 붙여넣거나 입력",
+    "scan_text_btn": "텍스트 스캔 및 검토",
     "pass": "패스",
     "passenger": "승객",
     "persisting_to_wallet": "지갑에 저장 중…",

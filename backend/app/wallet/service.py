@@ -444,6 +444,7 @@ async def apply_ticket_scan(
     allowed_metadata = {
         "flight": {"gate", "terminal", "boarding_time"},
         "transit": {"coach", "platform"},
+        "hotel": {"wifi_ssid", "wifi_password"},
     }.get(ticket.ticket_type, set())
     if not data.metadata.keys() <= allowed_metadata or any(
         not value.strip() for value in data.metadata.values()
