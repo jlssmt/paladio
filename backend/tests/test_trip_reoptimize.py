@@ -1,8 +1,10 @@
 import uuid
-import pytest
-from httpx import AsyncClient
+from unittest.mock import AsyncMock
 
+import pytest
+from app.services import trip_reoptimization_service
 from app.services.trip_reoptimization_service import TripReoptimizationService
+from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
@@ -754,15 +756,120 @@ async def test_trip_reoptimization_global_tsptw_tight_window():
     assert day1_path[1]["poi"]["name"] == "Near Landmark Sol"
     assert day1_path[2]["poi"]["name"] == "Midway Cultural Center"
 
-    # 2. Locked Lunch arrives strictly within [12:30 - 15m, 12:30 + 15m]
+    # 2. Locked Lunch starts at the requested time.
     lunch_item = day1_path[3]
     assert lunch_item["poi"]["name"] == "Locked Midday Feast"
     assert lunch_item["locked"] is True
-    from app.services.trip_reoptimization_service import _parse_time_to_minutes
+    assert lunch_item["scheduled_start"] == "12:30"
 
-    start_mins = _parse_time_to_minutes(lunch_item["scheduled_start"])
-    target_mins = 12 * 60 + 30  # 750
-    assert abs(start_mins - target_mins) <= 15
+
+@pytest.fixture
+def fixed_reoptimization_transit(monkeypatch):
+    async def get_matrix(*, pois, **kwargs):
+        return [
+            [{"duration_mins": 0 if i == j else 10} for j in range(len(pois))]
+            for i in range(len(pois))
+        ]
+
+    monkeypatch.setattr(
+        trip_reoptimization_service.RoutingService, "get_transit_matrix", get_matrix
+    )
+    monkeypatch.setattr(
+        trip_reoptimization_service,
+        "ensure_walking_legs_populated",
+        AsyncMock(side_effect=lambda itinerary, **kwargs: itinerary),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("return_to_hotel", [True, False])
+async def test_reoptimization_preserves_locked_starts_on_repeated_runs(
+    fixed_reoptimization_transit, return_to_hotel
+):
+    hotel = {"id": "hotel", "name": "Hotel Madrid", "category": "HOTEL"}
+    breakfast = {"id": "cafe", "name": "Cafe Madrid", "duration_mins": 15}
+    stops = [
+        {"poi": hotel if return_to_hotel else breakfast, "scheduled_start": "07:00"},
+        {
+            "poi": {"id": "class", "name": "Spanish class", "duration_mins": 45},
+            "locked": True,
+            "scheduled_start": "07:30",
+        },
+        {
+            "poi": {"id": "prado", "name": "Prado Museum", "duration_mins": 90},
+            "scheduled_start": "10:00",
+        },
+        {
+            "poi": {"id": "tour", "name": "Guided tour", "locked": True},
+            "scheduled_start": "16:00",
+        },
+    ]
+    if return_to_hotel:
+        stops.append({"poi": hotel, "scheduled_start": "21:00"})
+    itinerary = {"days": [{"day": 1, "itinerary": {"path": stops}}]}
+
+    for _ in range(2):
+        itinerary = await TripReoptimizationService.reoptimize_trip_itinerary(
+            itinerary, "Madrid"
+        )
+        path = itinerary["days"][0]["itinerary"]["path"]
+        assert [stop["poi"]["id"] for stop in path] == [
+            stop["poi"]["id"] for stop in stops
+        ]
+        assert path[1]["scheduled_start"] == "07:30"
+        assert path[3]["scheduled_start"] == "16:00"
+        assert path[3]["scheduled_end"] == "17:00"
+        assert path[3]["transit_from_previous"]["duration_mins"] == 10
+        if return_to_hotel:
+            assert path[-1]["scheduled_start"] == "17:10"
+
+
+@pytest.mark.asyncio
+async def test_reoptimization_preserves_a_single_locked_stop():
+    stop = {
+        "poi": {"name": "Spanish class", "duration_mins": 45},
+        "is_locked": True,
+        "scheduled_start": 450,
+    }
+    itinerary = {"days": [{"day": 1, "itinerary": {"path": [stop]}}]}
+
+    optimized = await TripReoptimizationService.reoptimize_trip_itinerary(
+        itinerary, "Madrid"
+    )
+    assert optimized["days"][0]["itinerary"]["path"] == [
+        {**stop, "scheduled_end": "08:15"}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("solver_omits_stop", [False, True])
+async def test_reoptimization_rejects_missed_locked_stop(
+    fixed_reoptimization_transit, monkeypatch, solver_omits_stop
+):
+    stops = [
+        {
+            "poi": {"id": "breakfast", "name": "Breakfast", "duration_mins": 30},
+            "scheduled_start": "07:00",
+            "scheduled_end": "07:30",
+        },
+        {
+            "poi": {"id": "class", "name": "Spanish class"},
+            "is_locked": True,
+            "scheduled_start": "07:30",
+            "scheduled_end": "08:30",
+        },
+    ]
+    itinerary = {"days": [{"day": 1, "itinerary": {"path": stops}}]}
+    message = r"cannot reach Spanish class by its locked start time \(07:30\)"
+    if solver_omits_stop:
+        monkeypatch.setattr(
+            trip_reoptimization_service.paladio_core, "solve_tsptw", lambda *args: [0]
+        )
+        message = "omitted or repeated stops"
+
+    with pytest.raises(ValueError, match=message):
+        await TripReoptimizationService.reoptimize_trip_itinerary(itinerary, "Madrid")
+    assert stops[1]["scheduled_start"] == "07:30"
 
 
 @pytest.mark.asyncio

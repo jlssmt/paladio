@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import re
 from typing import Any
 
 import numpy as np
@@ -26,12 +27,24 @@ def _format_time_hh_mm(mins: float) -> str:
     return f"{h:02d}:{m:02d}"
 
 
-def _parse_time_to_minutes(time_str: str) -> int:
-    try:
-        parts = time_str.split(":")
-        return int(parts[0]) * 60 + int(parts[1])
-    except (ValueError, IndexError):
-        return 540  # 09:00 default
+def _parse_time_to_minutes(value: Any) -> int | None:
+    if type(value) is int:
+        return value if 0 <= value < 1440 else None
+    if isinstance(value, str):
+        match = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})(?::00)?", value.strip())
+        if match:
+            hours, minutes = map(int, match.groups())
+            if hours < 24 and minutes < 60:
+                return hours * 60 + minutes
+    return None
+
+
+def _is_explicitly_locked(item: dict[str, Any]) -> bool:
+    return (
+        item.get("is_locked") is True
+        or item.get("locked") is True
+        or (item.get("poi") or {}).get("locked") is True
+    )
 
 
 class TripReoptimizationService:
@@ -73,14 +86,21 @@ class TripReoptimizationService:
             if not isinstance(day_itin, dict):
                 continue
             path = day_itin.get("path", [])
-            if not isinstance(path, list) or len(path) < 2:
+            if not isinstance(path, list):
+                continue
+            if len(path) < 2:
                 # 0 or 1 POI does not require TSPTW combinatorial re-ordering
                 if len(path) == 1:
-                    first_poi = path[0].get("poi") or {}
+                    stop = path[0]
+                    first_poi = stop.get("poi") or {}
                     dur = int(first_poi.get("duration_mins") or 60)
-                    start_mins = 540  # 09:00 default
-                    path[0]["scheduled_start"] = _format_time_hh_mm(start_mins)
-                    path[0]["scheduled_end"] = _format_time_hh_mm(start_mins + dur)
+                    start_mins = None
+                    if _is_explicitly_locked(stop):
+                        start_mins = _parse_time_to_minutes(stop.get("scheduled_start"))
+                    if start_mins is None:
+                        start_mins = 540  # 09:00 default
+                        stop["scheduled_start"] = _format_time_hh_mm(start_mins)
+                    stop["scheduled_end"] = _format_time_hh_mm(start_mins + dur)
                 continue
 
             # If this day has an explicit departure flight and an airport is in intermediate stops,
@@ -108,12 +128,12 @@ class TripReoptimizationService:
                 )
                 if airport_idx is not None and airport_idx != len(path) - 1:
                     ap_item = path.pop(airport_idx)
-                    # If former end was accommodation depot, replace it with the departure airport
+                    # Replace a flexible accommodation depot with the departure airport
                     last_p = path[-1].get("poi") or {}
                     if (
                         str(last_p.get("category", "")).upper() == "HOTEL"
                         or "hotel" in str(last_p.get("name", "")).lower()
-                    ):
+                    ) and not _is_explicitly_locked(path[-1]):
                         path[-1] = ap_item
                     else:
                         path.append(ap_item)
@@ -147,9 +167,7 @@ class TripReoptimizationService:
                     raw_p = item.get("poi") or {}
                     p_name = str(raw_p.get("name") or "").strip().lower()
                     p_id = str(raw_p.get("id") or "").strip()
-                    is_locked = (
-                        item.get("locked") is True or raw_p.get("locked") is True
-                    )
+                    is_locked = _is_explicitly_locked(item)
 
                     # Consecutive identical stops are redundant artifacts unless explicitly locked
                     if not is_locked and (
@@ -188,10 +206,7 @@ class TripReoptimizationService:
                     fm_p = cleaned_mid[0].get("poi") or {}
                     fm_name = str(fm_p.get("name") or "").lower()
                     fm_cat = str(fm_p.get("category") or "").upper()
-                    fm_locked = (
-                        cleaned_mid[0].get("locked") is True
-                        or fm_p.get("locked") is True
-                    )
+                    fm_locked = _is_explicitly_locked(cleaned_mid[0])
                     if not fm_locked and (fm_cat == "HOTEL" or "hotel" in fm_name):
                         cleaned_mid.pop(0)
 
@@ -203,8 +218,9 @@ class TripReoptimizationService:
 
             # Determine day start time
             first_item = path[0]
-            existing_start_str = first_item.get("scheduled_start", "09:00")
-            day_start_mins = _parse_time_to_minutes(existing_start_str)
+            day_start_mins = _parse_time_to_minutes(first_item.get("scheduled_start"))
+            if day_start_mins is None:
+                day_start_mins = 540
 
             # Build domain POI list from path items
             poi_entities: list[Poi] = []
@@ -255,7 +271,7 @@ class TripReoptimizationService:
                 raw_item = poi_indices_map[idx]
                 raw_p = raw_item.get("poi") or {}
                 # Explicit user lock overrides category defaults
-                if raw_item.get("locked") is True or raw_p.get("locked") is True:
+                if _is_explicitly_locked(raw_item):
                     return True
                 if raw_item.get("locked") is False or raw_p.get("locked") is False:
                     return False
@@ -298,8 +314,9 @@ class TripReoptimizationService:
             dwell_times = np.zeros(n_pois, dtype=np.int32)
             window_starts = np.zeros(n_pois, dtype=np.int32)
             window_ends = np.zeros(n_pois, dtype=np.int32)
+            exact_starts: dict[int, int] = {}
             day_end_mins = 1440
-            epsilon = 15  # Default +/- 15 min tolerance window for locked POIs
+            anchor_tolerance = 15
 
             for i in range(n_pois):
                 raw_item = poi_indices_map[i]
@@ -320,7 +337,11 @@ class TripReoptimizationService:
                     dwell = max(15, int(raw_p.get("duration_mins") or 60))
                 dwell_times[i] = dwell
 
-                if i == 0:
+                target_time = _parse_time_to_minutes(raw_item.get("scheduled_start"))
+                if _is_explicitly_locked(raw_item) and target_time is not None:
+                    exact_starts[i] = target_time
+                    window_starts[i] = window_ends[i] = target_time
+                elif i == 0:
                     window_starts[0] = day_start_mins
                     window_ends[0] = day_start_mins
                 elif i == n_pois - 1 and is_anchor(i):
@@ -328,14 +349,12 @@ class TripReoptimizationService:
                     window_starts[n_pois - 1] = day_start_mins
                     window_ends[n_pois - 1] = day_end_mins
                 elif is_anchor(i):
-                    sched_str = raw_item.get("scheduled_start")
-                    target_time = (
-                        _parse_time_to_minutes(sched_str)
-                        if sched_str
-                        else (day_start_mins + i * 90)
+                    if target_time is None:
+                        target_time = day_start_mins + i * 90
+                    window_starts[i] = max(
+                        day_start_mins, target_time - anchor_tolerance
                     )
-                    window_starts[i] = max(day_start_mins, target_time - epsilon)
-                    window_ends[i] = min(day_end_mins, target_time + epsilon)
+                    window_ends[i] = min(day_end_mins, target_time + anchor_tolerance)
                 else:
                     # Unlocked POI: derive window from operating hours and scheduled time
                     open_times = (
@@ -359,10 +378,8 @@ class TripReoptimizationService:
                         and close_times[w_idx] > 0
                         else day_end_mins
                     )
-                    sched_str = raw_item.get("scheduled_start")
-                    target_time = _parse_time_to_minutes(sched_str) if sched_str else -1
                     # If scheduled time is valid (within day bounds), allow +/- 120m flexibility
-                    if target_time >= day_start_mins:
+                    if target_time is not None and target_time >= day_start_mins:
                         c_start = max(day_start_mins, target_time - 120)
                         c_end = min(day_end_mins, target_time + 120)
                         eff_start = max(c_start, int(w_start))
@@ -404,6 +421,11 @@ class TripReoptimizationService:
                     fixed_end,
                 )
 
+            if sorted(real_indices) != list(range(n_pois)):
+                raise ValueError(
+                    f"Day {day_num}: re-optimization omitted or repeated stops"
+                )
+
             # Reconstruct day path with clean sequential timestamps and transit legs
             new_path: list[dict[str, Any]] = []
             cur_clock = day_start_mins
@@ -431,7 +453,15 @@ class TripReoptimizationService:
                         "distance_meters": t_dist,
                     }
 
-                cloned_item["scheduled_start"] = _format_time_hh_mm(cur_clock)
+                exact_start = exact_starts.get(node_idx)
+                if exact_start is None:
+                    cloned_item["scheduled_start"] = _format_time_hh_mm(cur_clock)
+                elif cur_clock != exact_start:
+                    # The engine penalizes late arrivals but can still return them.
+                    raise ValueError(
+                        f"Day {day_num}: cannot reach {poi_entities[node_idx].name} "
+                        f"by its locked start time ({_format_time_hh_mm(exact_start)})"
+                    )
                 cur_clock += dur
                 cloned_item["scheduled_end"] = _format_time_hh_mm(cur_clock)
                 new_path.append(cloned_item)
