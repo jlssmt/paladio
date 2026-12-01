@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { RouteItineraryData } from '@/types/domain';
 import {
   TripTicket,
@@ -8,8 +8,7 @@ import {
   useTripTickets,
   TripTicketCreateInput,
   TripTicketUpdateInput,
-  ScanFileFailure,
-  TravelDocumentDraft,
+  ScanResponse,
 } from '@/hooks/useTripTickets';
 import { FlightBoardingPassCard } from './cards/FlightBoardingPassCard';
 import { HotelAccessCard } from './cards/HotelAccessCard';
@@ -23,9 +22,10 @@ import { WalletUpNext } from './WalletUpNext';
 import { TransitAdvisorySection } from './TransitAdvisorySection';
 import { TicketFormModal } from './modals/TicketFormModal';
 import { TicketDetailModal } from './modals/TicketDetailModal';
-import { ScanReviewModal } from './modals/ScanReviewModal';
+import { ScanReviewItem, ScanReviewModal } from './modals/ScanReviewModal';
 import { EmptyState } from '@/components/EmptyState';
 import { TICKET_TYPE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
+import { matchScanTicket, planScanUpdates, proposeScanUpdate } from '@/lib/wallet/scanTicketUpdate';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface TripWalletViewProps {
@@ -42,8 +42,10 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     updateTicket,
     deleteTicket,
     attachFile,
+    applyScanUpdate,
     syncItinerary,
     scanFiles,
+    scanForAttachment,
   } = useTripTickets(tripId);
 
   // Filter and search state
@@ -52,11 +54,13 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
 
   // Scanning state
   const [isScanning, setIsScanning] = useState(false);
-  const [scanDrafts, setScanDrafts] = useState<TravelDocumentDraft[]>([]);
-  const [scanUploadId, setScanUploadId] = useState<string | undefined>();
-  const [scanExcerpt, setScanExcerpt] = useState<string | undefined>();
-  const [scanFailures, setScanFailures] = useState<ScanFileFailure[]>([]);
+  const [scanReview, setScanReview] = useState<{
+    response: ScanResponse;
+    items: ScanReviewItem[];
+    allowTicketAssignment: boolean;
+  }>();
   const [isScanReviewOpen, setIsScanReviewOpen] = useState(false);
+  const confirmedScanTickets = useRef(new Map<string, TripTicket>());
 
   // Form modal state
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -67,18 +71,23 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
   const [detailTicket, setDetailTicket] = useState<TripTicket | null>(null);
 
   // Handlers for scanning
-  const handleFilesSelected = async (files: File[]) => {
-    if (isScanning) return;
+  const handleImport = async (input: File[] | string) => {
+    if (isScanning || isLoading || isScanReviewOpen) return;
     setIsScanning(true);
     try {
-      const res = await scanFiles(files);
-      if (res) {
-        setScanFailures(res.failures ?? []);
-      }
-      if (res && res.drafts.length > 0) {
-        setScanDrafts(res.drafts);
-        setScanUploadId(res.upload_id || undefined);
-        setScanExcerpt(res.raw_text_excerpt || undefined);
+      const response = await scanFiles(input);
+      if (response?.drafts.length) {
+        const updates = planScanUpdates(response.drafts, tickets, response.upload_id);
+        const suggestions = new Map(
+          (response.ticket_suggestions ?? []).map(({ draft_index, ticket_id }) => [draft_index, ticket_id]),
+        );
+        const items = response.drafts.map((draft, index) => ({
+          draft,
+          update: updates[index],
+          suggestedTicketId: suggestions.get(index),
+        }));
+        confirmedScanTickets.current.clear();
+        setScanReview({ response, items, allowTicketAssignment: true });
         setIsScanReviewOpen(true);
       }
     } finally {
@@ -86,20 +95,26 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     }
   };
 
-  const handleRawTextPasted = async (text: string) => {
-    if (isScanning) return;
+  const handleAttachFile = async (ticketId: string, file: File) => {
+    if (isScanning || isScanReviewOpen) throw new Error(t('wallet.scan_in_progress'));
     setIsScanning(true);
     try {
-      const res = await scanFiles(text);
-      if (res) {
-        setScanFailures(res.failures ?? []);
+      const response = await scanForAttachment(ticketId, file);
+      if (response) {
+        const suitable = response.drafts.filter((draft) => matchScanTicket(draft, tickets)?.id === ticketId);
+        const ticket = tickets.find((current) => current.id === ticketId);
+        if (ticket && suitable.length === 1 && (suitable[0].upload_id ?? response.upload_id)) {
+          const draft = { ...suitable[0], source_filename: file.name };
+          const update = proposeScanUpdate(ticket, draft);
+          if (update.preview.length > 0) {
+            confirmedScanTickets.current.clear();
+            setScanReview({ response, items: [{ draft, update }], allowTicketAssignment: false });
+            setIsScanReviewOpen(true);
+            return;
+          }
+        }
       }
-      if (res && res.drafts.length > 0) {
-        setScanDrafts(res.drafts);
-        setScanUploadId(res.upload_id || undefined);
-        setScanExcerpt(res.raw_text_excerpt || undefined);
-        setIsScanReviewOpen(true);
-      }
+      await attachFile(ticketId, file);
     } finally {
       setIsScanning(false);
     }
@@ -127,8 +142,25 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     if (!saved) throw new Error(t('wallet.err_save_ticket'));
   };
 
-  const handleConfirmScanDraft = async (d: TravelDocumentDraft, uploadId?: string) => {
+  const handleConfirmScanDraft = async (
+    { draft: d, update, manuallyAssigned }: ScanReviewItem,
+    uploadId?: string,
+    applyFields = true,
+  ) => {
     const draftUploadId = d.upload_id ?? uploadId;
+    if (update) {
+      if (!draftUploadId) throw new Error(t('wallet.err_save_ticket'));
+      const { ticket } = update;
+      const current = confirmedScanTickets.current.get(ticket.id) ?? ticket;
+      if (!manuallyAssigned && !matchScanTicket(d, [current])) throw new Error(t('wallet.err_save_ticket'));
+      const saved = await applyScanUpdate(
+        applyFields ? update : { ...update, fields: {} },
+        draftUploadId,
+        current.updated_at,
+      );
+      confirmedScanTickets.current.set(ticket.id, saved);
+      return;
+    }
     const createPayload: TripTicketCreateInput = {
       ticket_type: d.ticket_type,
       title: d.title,
@@ -227,9 +259,9 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
 
       {/* Scanning Dropzone */}
       <WalletDropzone
-        onFilesSelected={handleFilesSelected}
-        onRawTextPasted={handleRawTextPasted}
-        isScanning={isScanning}
+        onFilesSelected={handleImport}
+        onRawTextPasted={handleImport}
+        isScanning={isScanning || isLoading}
       />
 
       {/* Filter and Search Bar */}
@@ -319,7 +351,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
                   onEdit={handleEditTicket}
                   onDelete={deleteTicket}
                   onViewDetail={handleViewDetail}
-                  onAttachFile={attachFile}
+                  onAttachFile={handleAttachFile}
                 />
               ))}
             </div>
@@ -381,7 +413,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
                   onEdit={handleEditTicket}
                   onDelete={deleteTicket}
                   onViewDetail={handleViewDetail}
-                  onAttachFile={attachFile}
+                  onAttachFile={handleAttachFile}
                 />
               ))}
             </div>
@@ -443,7 +475,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
                   onEdit={handleEditTicket}
                   onDelete={deleteTicket}
                   onViewDetail={handleViewDetail}
-                  onAttachFile={attachFile}
+                  onAttachFile={handleAttachFile}
                 />
               ))}
             </div>
@@ -505,7 +537,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
                   onEdit={handleEditTicket}
                   onDelete={deleteTicket}
                   onViewDetail={handleViewDetail}
-                  onAttachFile={attachFile}
+                  onAttachFile={handleAttachFile}
                 />
               ))}
             </div>
@@ -551,7 +583,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
                 onEdit={handleEditTicket}
                 onDelete={deleteTicket}
                 onViewDetail={handleViewDetail}
-                onAttachFile={attachFile}
+                  onAttachFile={handleAttachFile}
               />
             ))}
           </div>
@@ -619,17 +651,20 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
         ticket={tickets.find((ticket) => ticket.id === detailTicket?.id) ?? detailTicket}
         tickets={filteredTickets}
         onSelectTicket={setDetailTicket}
-        onAttachFile={attachFile}
+        onAttachFile={handleAttachFile}
+        reviewOpen={isScanReviewOpen}
       />
 
       <ScanReviewModal
         isOpen={isScanReviewOpen}
         onClose={() => setIsScanReviewOpen(false)}
-        drafts={scanDrafts}
-        uploadId={scanUploadId}
-        rawTextExcerpt={scanExcerpt}
+        items={scanReview?.items ?? []}
+        uploadId={scanReview?.response.upload_id ?? undefined}
+        rawTextExcerpt={scanReview?.response.raw_text_excerpt ?? undefined}
+        existingTickets={tickets}
+        allowTicketAssignment={scanReview?.allowTicketAssignment}
         onConfirmDraft={handleConfirmScanDraft}
-        failures={scanFailures}
+        failures={scanReview?.response.failures}
       />
     </div>
   );

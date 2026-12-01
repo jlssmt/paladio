@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.travel_document import TravelDocumentDraft
 
@@ -195,6 +195,28 @@ class TripTicketUpdate(BaseModel):
         return self
 
 
+class TripTicketScanUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upload_id: str = Field(min_length=1, max_length=64)
+    expected_updated_at: str = Field(min_length=1, max_length=64)
+    seat_or_room: str | None = Field(None, min_length=1, max_length=64)
+    access_code: str | None = Field(None, min_length=1)
+    barcode_value: str | None = Field(None, min_length=1)
+    barcode_format: BarcodeFormat | None = None
+    metadata: dict[
+        Literal["gate", "terminal", "boarding_time", "coach", "platform"],
+        str,
+    ] = Field(default_factory=dict)
+
+    @field_validator("seat_or_room", "access_code", "barcode_value")
+    @classmethod
+    def reject_blank_details(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Scanned details must not be blank")
+        return value
+
+
 class TripTicketResponse(BaseModel):
     id: str
     trip_id: str
@@ -251,3 +273,4 @@ class ScanResponse(BaseModel):
     drafts: list[TravelDocumentDraft]
     upload_id: str | None = None
     raw_text_excerpt: str | None = None
+    ticket_suggestions: list[dict[str, Any]] = Field(default_factory=list)

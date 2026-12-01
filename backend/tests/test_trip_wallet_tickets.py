@@ -11,12 +11,212 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.wallet_encryption import decrypt_wallet_secret
 from app.db.models import TripParticipantModel, TripTicketModel, UserModel
-from app.services.travel_document_scanner import parse_iata_bcbp
+from app.services.travel_document_scanner import classify_text_document, parse_iata_bcbp
+from app.services.wallet_storage import save_temp_upload
+
+
+def test_rules_scan_fills_boarding_details_only_for_an_unambiguous_leg():
+    text = (
+        "Boarding pass\nFlight: LH 123\nLAX FRA\n2026-07-11\n"
+        "Gate: A15\nTerminal: T2\nBoarding time: 23:00"
+    )
+    draft = classify_text_document(text, 2026)
+    assert draft.scan_update_eligible
+    assert {
+        key: draft.metadata.get(key) for key in ("gate", "terminal", "boarding_time")
+    } == {
+        "gate": "A15",
+        "terminal": "T2",
+        "boarding_time": "23:00",
+    }
+
+    combined = classify_text_document(f"{text}\nFlight: LH 456\nGate: Z99", 2026)
+    assert not combined.scan_update_eligible
+
+
+@pytest.mark.asyncio
+async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
+    async_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    uid = uuid.uuid4().hex[:8]
+    headers = []
+    for name in ("owner", "guest"):
+        registered = await async_client.post(
+            "/api/auth/register",
+            json={
+                "email": f"{name}_{uid}@paladio.com",
+                "username": f"{name}_{uid}",
+                "password": "Password123!",
+            },
+        )
+        assert registered.status_code == 201
+        headers.append({"Authorization": f"Bearer {registered.json()['access_token']}"})
+    owner_headers, guest_headers = headers
+    trip = await async_client.post(
+        "/api/trips/",
+        json={
+            "destination": "Paris",
+            "start_date": "2026-07-11",
+            "end_date": "2026-07-13",
+            "itinerary_data": {},
+        },
+        headers=owner_headers,
+    )
+    assert trip.status_code == 201, trip.text
+    trip_id = trip.json()["id"]
+    guest = await db_session.scalar(
+        select(UserModel).where(UserModel.username == f"guest_{uid}")
+    )
+    participant = TripParticipantModel(
+        id=str(uuid.uuid4()), trip_id=trip_id, user_id=guest.id, name="Guest", role="viewer"
+    )
+    db_session.add(participant)
+    await db_session.commit()
+
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+    created = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "flight",
+            "title": "Original booking",
+            "start_time": "2026-07-11T23:30:00-07:00",
+            "reference_code": "ORIG",
+            "price": 200,
+            "visibility": "private",
+            "metadata": {"flight_number": "LH123", "terminal": "T1"},
+        },
+        headers=owner_headers,
+    )
+    assert created.status_code == 201
+    before = created.json()
+    ticket_url = f"{tickets_url}/{before['id']}"
+    existing = await async_client.post(
+        f"{ticket_url}/attachments",
+        files={"file": ("booking.txt", b"Original booking", "text/plain")},
+        headers=owner_headers,
+    )
+    assert existing.status_code == 201
+
+    original = b"New boarding pass"
+    upload_id = await save_temp_upload(
+        original, "pass.txt", "text/plain", trip_id, before["created_by"]
+    )
+    update_url = f"{ticket_url}/scan-update"
+    update = {
+        "upload_id": upload_id,
+        "expected_updated_at": before["updated_at"],
+        "seat_or_room": "9A",
+        "barcode_value": "secret-barcode",
+        "barcode_format": "aztec",
+        "metadata": {"gate": "A15", "boarding_time": "23:00"},
+    }
+
+    assert (
+        await async_client.post(update_url, json=update, headers=guest_headers)
+    ).status_code == 403
+    participant.role = "traveler"
+    await db_session.commit()
+    assert (
+        await async_client.post(update_url, json=update, headers=guest_headers)
+    ).status_code == 404
+    await async_client.put(ticket_url, json={"visibility": "trip"}, headers=owner_headers)
+    assert (
+        await async_client.post(update_url, json=update, headers=guest_headers)
+    ).status_code == 404
+    latest = (await async_client.get(ticket_url, headers=owner_headers)).json()
+    assert (
+        await async_client.post(update_url, json=update, headers=owner_headers)
+    ).status_code == 409
+    update["expected_updated_at"] = latest["updated_at"]
+    conflict = {**update, "metadata": {**update["metadata"], "terminal": "T2"}}
+    assert (
+        await async_client.post(update_url, json=conflict, headers=owner_headers)
+    ).status_code == 409
+    assert (await async_client.get(ticket_url, headers=owner_headers)).json() == latest
+
+    def fail_write(_path, _content):
+        raise OSError("Storage unavailable")
+
+    with monkeypatch.context() as storage_failure:
+        storage_failure.setattr(Path, "write_bytes", fail_write)
+        with pytest.raises(OSError, match="Storage unavailable"):
+            await async_client.post(update_url, json=update, headers=owner_headers)
+    await db_session.rollback()
+    assert (await async_client.get(ticket_url, headers=owner_headers)).json() == latest
+
+    saved = await async_client.post(update_url, json=update, headers=owner_headers)
+    assert saved.status_code == 200
+    after = saved.json()
+    retry = await async_client.post(update_url, json=update, headers=owner_headers)
+    assert retry.status_code == 200
+    assert retry.json() == after
+    assert after["seat_or_room"] == "9A"
+    assert after["barcode_value"] == "secret-barcode"
+    assert after["metadata"] == {**before["metadata"], **update["metadata"]}
+    for key in ("price", "reference_code", "start_time", "title"):
+        assert after[key] == before[key]
+    assert len(after["attachments"]) == 2
+    assert existing.json() in after["attachments"]
+    repeated_upload = await save_temp_upload(
+        original, "renamed.txt", "text/plain", trip_id, before["created_by"]
+    )
+    duplicate = await async_client.post(
+        update_url,
+        json={**update, "upload_id": repeated_upload, "expected_updated_at": after["updated_at"]},
+        headers=owner_headers,
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"detail": "wallet_duplicate_document"}
+    assert (await async_client.get(ticket_url, headers=owner_headers)).json() == after
+    new_attachment = next(
+        item for item in after["attachments"] if item["filename"] == "pass.txt"
+    )
+    downloaded = await async_client.get(
+        f"{ticket_url}/attachments/{new_attachment['id']}", headers=owner_headers
+    )
+    assert downloaded.content == original
+
+    attachment_only_ticket = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "flight",
+            "title": "Synthetic itinerary flight",
+            "source": "itinerary",
+            "metadata": {"flight_number": "ZZ987"},
+        },
+        headers=owner_headers,
+    )
+    assert attachment_only_ticket.status_code == 201
+    before_attach_only = attachment_only_ticket.json()
+    assert before_attach_only["user_modified"] is False
+    attach_only_bytes = b"%PDF attachment-only regression"
+    attach_only_upload = await save_temp_upload(
+        attach_only_bytes, "synthetic.pdf", "application/pdf", trip_id, before["created_by"]
+    )
+    attach_only_body = {
+        "upload_id": attach_only_upload,
+        "expected_updated_at": before_attach_only["updated_at"],
+    }
+    attach_only_url = f"{tickets_url}/{before_attach_only['id']}/scan-update"
+    attach_only = await async_client.post(
+        attach_only_url, json=attach_only_body, headers=owner_headers
+    )
+    assert attach_only.status_code == 200
+    after_attach_only = attach_only.json()
+    assert after_attach_only["title"] == before_attach_only["title"]
+    assert after_attach_only["metadata"] == before_attach_only["metadata"]
+    assert after_attach_only["user_modified"] is False
+    assert len(after_attach_only["attachments"]) == 1
+    attach_only_retry = await async_client.post(
+        attach_only_url, json=attach_only_body, headers=owner_headers
+    )
+    assert attach_only_retry.status_code == 200
+    assert attach_only_retry.json() == after_attach_only
 
 
 @pytest.mark.asyncio
 async def test_wallet_tickets_crud_and_auth(
-    async_client: AsyncClient, db_session: AsyncSession
+    async_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
     uid = uuid.uuid4().hex[:8]
 
@@ -186,11 +386,14 @@ async def test_wallet_tickets_crud_and_auth(
             select(UserModel).where(UserModel.username == f"bob_{uid}")
         )
     ).scalar_one()
-    participant = TripParticipantModel(
-        id=str(uuid.uuid4()), trip_id=trip_id, user_id=bob.id, name="Bob", role="viewer"
+    add_guest = await async_client.post(
+        f"/api/trips/{trip_id}/participants",
+        json={"name": "Bob", "user_id": bob.id, "role": "viewer"},
+        headers=headers_a,
     )
-    db_session.add(participant)
-    await db_session.commit()
+    assert add_guest.status_code == 201
+    guest_id = add_guest.json()["id"]
+    participant = await db_session.get(TripParticipantModel, guest_id)
     assert (
         await async_client.post(attachments_url, files=upload, headers=headers_b)
     ).status_code == 403
@@ -228,9 +431,71 @@ async def test_wallet_tickets_crud_and_auth(
     assert downloaded.status_code == 200
     assert downloaded.content == original
 
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+    renamed_upload = {"file": ("renamed.pdf", original, "application/pdf")}
+    scanner = AsyncMock(return_value=([], ""))
+    settings = AsyncMock(return_value={"wallet_import_mode": "llm"})
+    with monkeypatch.context() as scan_mocks:
+        scan_mocks.setattr("app.api.tickets.scan_travel_document", scanner)
+        scan_mocks.setattr("app.api.tickets.SettingsService.get_domain_settings", settings)
+        for url, data in (
+            (f"{tickets_url}/scan", {}),
+            (f"{tickets_url}/scan", {"ticket_id": ticket_id}),
+            (attachments_url, {}),
+        ):
+            duplicate = await async_client.post(
+                url, files=renamed_upload, data=data, headers=headers_a
+            )
+            assert duplicate.status_code == 409
+            assert duplicate.json() == {"detail": "wallet_duplicate_document"}
+        hidden_target = await async_client.post(
+            f"{tickets_url}/scan",
+            files=renamed_upload,
+            data={"ticket_id": ticket_id},
+            headers=headers_b,
+        )
+        assert hidden_target.status_code == 404
+        scanner.assert_not_called()
+        settings.assert_not_called()
+        current = await async_client.get(f"{tickets_url}/{ticket_id}", headers=headers_a)
+        assert current.json()["attachments"] == [attached.json()]
+        assert len((await async_client.get(tickets_url, headers=headers_a)).json()) == 4
+
+        # Bob cannot see Alice's private attachment, and staging remains retryable.
+        for _ in range(2):
+            retry_scan = await async_client.post(
+                f"{tickets_url}/scan", files=renamed_upload, headers=headers_b
+            )
+            assert retry_scan.status_code == 200
+        changed = original[:-1] + bytes([original[-1] ^ 1])
+        different_scan = await async_client.post(
+            f"{tickets_url}/scan",
+            files={"file": (pdf.name, changed, "application/pdf")},
+            headers=headers_a,
+        )
+        assert different_scan.status_code == 200
+        staged_only = b"%PDF scanned but never attached"
+        for _ in range(2):
+            abandoned_scan = await async_client.post(
+                f"{tickets_url}/scan",
+                files={"file": ("abandoned.pdf", staged_only, "application/pdf")},
+                headers=headers_a,
+            )
+            assert abandoned_scan.status_code == 200
+        assert [call.args[0] for call in scanner.await_args_list] == [
+            original,
+            original,
+            changed,
+            staged_only,
+            staged_only,
+        ]
+        assert settings.await_count == 5
+
     # A collaborator may create tickets, but cannot claim the owner's staged scan.
+    # The same bytes saved on a different ticket do not block an explicit card scan.
+    target_id = tickets[0]["id"]
     scan = await async_client.post(
-        f"/api/trips/{trip_id}/tickets/scan", files=upload, headers=headers_a
+        f"{tickets_url}/scan", files=upload, data={"ticket_id": target_id}, headers=headers_a
     )
     assert scan.status_code == 200
     payload = {
@@ -238,7 +503,6 @@ async def test_wallet_tickets_crud_and_auth(
         "upload_id": scan.json()["upload_id"],
         "source": "scan",
     }
-    tickets_url = f"/api/trips/{trip_id}/tickets"
     assert (
         await async_client.post(tickets_url, json=payload, headers=headers_b)
     ).status_code == 404
@@ -260,6 +524,15 @@ async def test_wallet_tickets_crud_and_auth(
     assert len(second_saved["attachments"]) == 1
     assert second_saved["attachments"][0]["id"] != saved["attachments"][0]["id"]
     assert second_saved["attachments"][0]["sha256"] == saved["attachments"][0]["sha256"]
+    other_card = await async_client.post(
+        f"{tickets_url}/{target_id}/attachments", files=renamed_upload, headers=headers_a
+    )
+    assert other_card.status_code == 201
+    assert other_card.json()["sha256"] == attached.json()["sha256"]
+    visible_duplicate = await async_client.post(
+        f"{tickets_url}/scan", files=renamed_upload, headers=headers_b
+    )
+    assert visible_duplicate.status_code == 409
 
     # 6. Ticket Update:
     update_res = await async_client.post(
@@ -311,14 +584,6 @@ async def test_wallet_tickets_crud_and_auth(
     assert public_ticket_res.status_code == 201
     public_ticket = public_ticket_res.json()
     trip_participant = trip_get_res.json()["participants"][0]["id"]
-
-    add_guest = await async_client.post(
-        f"/api/trips/{trip_id}/participants",
-        json={"name": "Bob", "user_id": res_b.json()["user"]["id"]},
-        headers=headers_a,
-    )
-    assert add_guest.status_code == 201
-    guest_id = add_guest.json()["id"]
 
     # Even a trip editor cannot convert another user's private ticket to an expense.
     private_assignment = await async_client.post(
@@ -499,6 +764,11 @@ async def test_one_scan_attaches_to_every_ticket_it_creates(async_client: AsyncC
     # The staged scan stays bound to the trip it was uploaded for.
     other = await async_client.post(f"/api/trips/{other_trip_id}/tickets", json=payload)
     assert other.status_code == 404
+    other_scan = await async_client.post(
+        f"/api/trips/{other_trip_id}/tickets/scan", data={"raw_text": raw_text}
+    )
+    assert other_scan.status_code == 200
+    assert other_scan.json()["drafts"]
 
 
 @pytest.mark.asyncio

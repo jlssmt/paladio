@@ -149,7 +149,13 @@ async def promote_temp_upload(
 
 
 async def save_ticket_attachment(
-    ticket_id: str, content: bytes, filename: str, mime_type: str, session: AsyncSession
+    ticket_id: str,
+    content: bytes,
+    filename: str,
+    mime_type: str,
+    session: AsyncSession,
+    *,
+    attachment_id: str | None = None,
 ) -> TripTicketAttachmentModel:
     sha = calculate_sha256(content)
     size_bytes = len(content)
@@ -157,7 +163,7 @@ async def save_ticket_attachment(
     ticket_dir = _safe_join(STORAGE_BASE_DIR, ticket_id)
     ticket_dir.mkdir(parents=True, exist_ok=True)
 
-    att_id = str(uuid.uuid4())
+    att_id = attachment_id or str(uuid.uuid4())
     final_path = _safe_join(ticket_dir, att_id)
 
     attachment = TripTicketAttachmentModel(
