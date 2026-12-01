@@ -452,13 +452,20 @@ async def apply_ticket_scan(
 
     current = serialize_ticket_model(ticket)
     fields = data.model_dump(
-        include={"seat_or_room", "access_code", "barcode_value", "barcode_format"},
+        include={
+            "seat_or_room", "access_code", "barcode_value", "barcode_format",
+            "price", "currency",
+        },
         exclude_none=True,
     )
     existing = {key: getattr(current, key) for key in fields}
-    pairs = [(existing[key], value) for key, value in fields.items()] + [
+    field_pairs = [(key, existing[key], value) for key, value in fields.items()]
+    metadata_pairs = [
         (current.metadata.get(key), value) for key, value in data.metadata.items()
     ]
+    pairs = [(old, new) for _, old, new in field_pairs] + metadata_pairs
+    if data.price is not None:
+        pairs.extend(((current.price, data.price), (current.currency, data.currency)))
     # One staged document may be attached to many tickets, but only once to each.
     attachment_id = str(
         uuid.uuid5(uuid.NAMESPACE_URL, f"paladio:wallet:{ticket_id}:{data.upload_id}")
@@ -471,9 +478,14 @@ async def apply_ticket_scan(
             trip_id, user, upload[0], session, ticket_id=ticket_id
         )
 
-    if data.expected_updated_at != current.updated_at or any(
-        old and old != new for old, new in pairs
-    ):
+    price_conflict = data.price is not None and current.price is not None and (
+        current.price != data.price or current.currency != data.currency
+    )
+    if data.expected_updated_at != current.updated_at or price_conflict or any(
+        old and old != new
+        for key, old, new in field_pairs
+        if key not in {"price", "currency"}
+    ) or any(old and old != new for old, new in metadata_pairs):
         raise HTTPException(
             status_code=409,
             detail="Ticket changed. Scan again to review the latest details.",
@@ -487,7 +499,13 @@ async def apply_ticket_scan(
         raise HTTPException(status_code=422, detail="Invalid scanned barcode details.")
 
     for key, value in fields.items():
-        if not existing[key]:
+        if key == "price":
+            if existing[key] is None:
+                ticket.price = value
+        elif key == "currency":
+            if data.price is not None and current.price is None:
+                ticket.currency = value
+        elif not existing[key]:
             if key in {"access_code", "barcode_value"}:
                 value = encrypt_wallet_secret(value)
             setattr(ticket, key, value)

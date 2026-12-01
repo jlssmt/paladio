@@ -6,11 +6,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.wallet_encryption import decrypt_wallet_secret
 from app.db.models import TripParticipantModel, TripTicketModel, UserModel
+from app.schemas.ticket import TripTicketScanUpdate
 from app.services import wallet_storage
 from app.services.travel_document_scanner import classify_text_document, parse_iata_bcbp
 from app.services.wallet_storage import save_temp_upload
@@ -33,6 +35,39 @@ def test_rules_scan_fills_boarding_details_only_for_an_unambiguous_leg():
 
     combined = classify_text_document(f"{text}\nFlight: LH 456\nGate: Z99", 2026)
     assert not combined.scan_update_eligible
+
+
+def test_hotel_text_scan_does_not_assume_eur_for_an_unlabelled_price():
+    text = "Hotel: Synthetic Stay\nBooking confirmation\nGuest: Alice Jones\nPrice: 125.00"
+    draft = classify_text_document(text, 2026)
+    assert draft.ticket_type == "hotel"
+    assert draft.price == 125
+    assert draft.currency is None
+
+    explicit = classify_text_document(text.replace("125.00", "USD 125.00"), 2026)
+    assert explicit.price == 125
+    assert explicit.currency == "USD"
+
+
+def test_scan_update_price_requires_a_valid_amount_currency_pair():
+    base = {"upload_id": "scan", "expected_updated_at": "timestamp"}
+    update = TripTicketScanUpdate.model_validate({
+        **base, "price": 0, "currency": " usd ",
+    })
+    assert update.price == 0
+    assert update.currency == "USD"
+
+    for pair in (
+        {"price": 0},
+        {"price": -1, "currency": "EUR"},
+        {"price": float("inf"), "currency": "EUR"},
+        {"price": float("nan"), "currency": "EUR"},
+        {"price": 1.001, "currency": "EUR"},
+        {"price": 10_000_000_000, "currency": "EUR"},
+        {"price": 1, "currency": "US$"},
+    ):
+        with pytest.raises(ValidationError):
+            TripTicketScanUpdate.model_validate({**base, **pair})
 
 
 @pytest.mark.asyncio
@@ -213,6 +248,74 @@ async def test_apply_ticket_scan_is_atomic_retryable_and_checks_access(
     )
     assert attach_only_retry.status_code == 200
     assert attach_only_retry.json() == after_attach_only
+
+    hotel = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "hotel",
+            "title": "Synthetic hotel booking",
+            "provider": "Example Hotel",
+            "reference_code": "HOTEL-PRICE",
+            "price": None,
+        },
+        headers=owner_headers,
+    )
+    assert hotel.status_code == 201
+    hotel_before = hotel.json()
+    hotel_url = f"{tickets_url}/{hotel_before['id']}/scan-update"
+    hotel_upload = await save_temp_upload(
+        b"synthetic hotel receipt", "hotel.pdf", "application/pdf", trip_id,
+        hotel_before["created_by"],
+    )
+    missing_currency = await async_client.post(
+        hotel_url,
+        json={
+            "upload_id": hotel_upload,
+            "expected_updated_at": hotel_before["updated_at"],
+            "price": 0,
+        },
+        headers=owner_headers,
+    )
+    assert missing_currency.status_code == 422
+    assert (await async_client.get(
+        f"{tickets_url}/{hotel_before['id']}", headers=owner_headers
+    )).json() == hotel_before
+
+    hotel_update = {
+        "upload_id": hotel_upload,
+        "expected_updated_at": hotel_before["updated_at"],
+        "price": 0,
+        "currency": "USD",
+    }
+    saved_hotel = await async_client.post(
+        hotel_url, json=hotel_update, headers=owner_headers
+    )
+    assert saved_hotel.status_code == 200
+    hotel_after = saved_hotel.json()
+    assert hotel_after["price"] == 0
+    assert hotel_after["currency"] == "USD"
+    assert (await async_client.post(
+        hotel_url, json=hotel_update, headers=owner_headers
+    )).json() == hotel_after
+
+    replacement_upload = await save_temp_upload(
+        b"replacement hotel receipt", "replacement.pdf", "application/pdf",
+        trip_id, hotel_before["created_by"],
+    )
+    replacement = await async_client.post(
+        hotel_url,
+        json={
+            "upload_id": replacement_upload,
+            "expected_updated_at": hotel_after["updated_at"],
+            "price": 80,
+            "currency": "EUR",
+        },
+        headers=owner_headers,
+    )
+    assert replacement.status_code == 409
+    assert (await async_client.get(
+        f"{tickets_url}/{hotel_before['id']}", headers=owner_headers
+    )).json() == hotel_after
 
 
 @pytest.mark.asyncio

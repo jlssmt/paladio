@@ -1462,11 +1462,16 @@ def classify_text_document(
         hotel_addr = addr_m.group(1).strip() if addr_m else None
 
         price_m = re.search(
-            r"\b(?:Total\s*Price|Total|Price|Precio)[:\s#]*(?:(?:EUR|USD|GBP|€|\$|£)\s*)?(\d+(?:[.,]\d{2})?)",
+            r"\b(?:Total\s*Price|Total|Price|Precio)[:\s#]*(?:(EUR|USD|GBP|[A-Z]{3}|€|\$|£)\s*)?(\d+(?:[.,]\d{2})?)",
             text,
             re.IGNORECASE,
         )
-        hotel_price = float(price_m.group(1).replace(",", ".")) if price_m else None
+        hotel_price = float(price_m.group(2).replace(",", ".")) if price_m else None
+        currency_token = price_m.group(1).upper() if price_m and price_m.group(1) else ""
+        hotel_currency = {
+            "€": "EUR",
+            "£": "GBP",
+        }.get(currency_token, currency_token if re.fullmatch(r"[A-Z]{3}", currency_token) else None)
 
         conf.update({"ticket_type": 0.85, "title": 0.75})
         if access_code:
@@ -1480,6 +1485,7 @@ def classify_text_document(
             seat_or_room=hotel_room,
             location_or_venue=hotel_addr,
             price=hotel_price,
+            currency=hotel_currency if price_m else "EUR",
             start_time=f"{check_in_date}T{checkin_hour}:00" if check_in_date else None,
             end_time=f"{check_out_date}T{checkout_hour}:00" if check_out_date else None,
             metadata={

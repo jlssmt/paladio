@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/experimental-ct-react';
 import { TripWalletView } from '../../src/components/trip-workspace/wallet/TripWalletView';
 import type { TripTicket } from '../../src/hooks/useTripTickets';
-import { groupScanDrafts, matchScanTicket, planScanUpdates } from '../../src/lib/wallet/scanTicketUpdate';
+import { groupScanDrafts, matchScanTicket, planScanUpdates, proposeScanUpdate } from '../../src/lib/wallet/scanTicketUpdate';
 
 const ticket = {
   id: 'alice',
@@ -33,6 +33,46 @@ const draft = {
   metadata: { flight_number: 'lh123', gate: 'A15', terminal: 'T2', boarding_time: '23:00' },
   field_confidence: {},
   warnings: [],
+};
+
+const hotelTicket: TripTicket = {
+  ...ticket,
+  trip_id: 'hotel-price',
+  ticket_type: 'hotel',
+  title: 'Hotel booking',
+  provider: 'Grand Hotel',
+  reference_code: 'HOTEL-123',
+  holder_name: 'Alice Jones',
+  start_time: '2026-07-12T15:00:00Z',
+  start_tz: 'UTC',
+  seat_or_room: 'Room 208',
+  price: null,
+  currency: 'EUR',
+  status: 'confirmed',
+  source: 'manual',
+  user_modified: false,
+  visibility: 'trip',
+  pinned: false,
+  drift: false,
+  created_at: ticket.updated_at,
+  attachments: [],
+  metadata: {},
+};
+
+const hotelDraft = {
+  ...draft,
+  ticket_type: 'hotel' as const,
+  title: 'Grand Hotel confirmation',
+  provider: 'Grand Hotel',
+  reference_code: 'HOTEL-123',
+  holder_name: 'Alice Jones',
+  start_time: '2026-07-12T15:00:00',
+  seat_or_room: 'Room 208',
+  barcode_value: null,
+  barcode_format: null,
+  price: 125.5,
+  currency: 'USD',
+  metadata: {},
 };
 
 const file = (name: string) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-${name}`) });
@@ -134,6 +174,30 @@ test('only groups same traveler, flight, local day, route and compatible referen
   ]) {
     expect(groupScanDrafts([first, other], [])).toHaveLength(2);
   }
+
+  const conflictingPrices = groupScanDrafts([
+    { ...first, price: 30, currency: 'USD' },
+    { ...second, price: 30, currency: 'EUR' },
+  ], []);
+  expect(conflictingPrices[0].draft.price).toBeNull();
+  expect(conflictingPrices[0].draft.warnings).toContain('wallet.scan_conflicting_fields_omitted');
+});
+
+test('previews a complete hotel price pair but never assumes currency or replaces a price', () => {
+  expect(matchScanTicket(hotelDraft, [hotelTicket])?.id).toBe(hotelTicket.id);
+  const update = proposeScanUpdate(hotelTicket, hotelDraft);
+  expect(update.fields).toMatchObject({ price: 125.5, currency: 'USD' });
+  expect(update.preview).toContainEqual({
+    label: 'wallet.field_price_paid',
+    value: '125.50 USD',
+  });
+
+  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: null }).fields)
+    .not.toHaveProperty('price');
+  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: 'JPY' }).fields)
+    .toMatchObject({ price: 0, currency: 'JPY' });
+  expect(proposeScanUpdate({ ...hotelTicket, price: 200 }, hotelDraft).fields)
+    .not.toHaveProperty('price');
 });
 
 test.beforeEach(async ({ page }) => {
@@ -540,4 +604,62 @@ test('card attachment previews only the matching segment and retains plain attac
   }
   expect(plainFiles).toEqual(['unreadable.pdf', 'no-new-details.pdf']);
   expect(updates).toHaveLength(1);
+});
+
+test('hotel scan previews amount and currency, supports attachment-only, and fills a missing price', async ({ mount, page }) => {
+  const updates: Array<Record<string, unknown>> = [];
+  let current: TripTicket = { ...hotelTicket };
+  await page.route('**/api/trips/hotel-price/tickets**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/scan')) {
+      const filename = /filename="([^"]+)"/.exec(request.postData() ?? '')?.[1] ?? '';
+      return route.fulfill({ json: {
+        upload_id: filename === 'attach-only.pdf' ? 'hotel-attach-upload' : 'hotel-price-upload',
+        drafts: [hotelDraft],
+      } });
+    }
+    if (path.endsWith('/scan-update')) {
+      const body = request.postDataJSON();
+      updates.push(body);
+      current = {
+        ...current,
+        ...(body.price === undefined ? {} : { price: Number(body.price), currency: String(body.currency) }),
+        updated_at: `2026-01-01T10:0${updates.length}:00Z`,
+      };
+      return route.fulfill({ json: current });
+    }
+    if (request.method() === 'POST') {
+      return route.fulfill({ status: 500, json: { detail: 'Unexpected ticket creation' } });
+    }
+    return route.fulfill({ json: [current] });
+  });
+
+  const wallet = await mount(<TripWalletView tripId="hotel-price" />);
+  await wallet.locator('input[type=file]').first().setInputFiles(file('attach-only.pdf'));
+  const review = page.getByRole('dialog');
+  await expect(review.getByText('Update existing ticket: Hotel booking')).toBeVisible();
+  await expect(review.getByText('125.50 USD', { exact: true })).toBeVisible();
+  await review.getByRole('checkbox', { name: 'Apply extracted fields to this ticket (draft #1)' }).uncheck();
+  await review.getByRole('button', { name: 'CONFIRM ATTACHMENTS (1)' }).click();
+  await expect(review).toHaveCount(0);
+  expect(updates[0]).toEqual({
+    upload_id: 'hotel-attach-upload',
+    expected_updated_at: hotelTicket.updated_at,
+  });
+  expect(current.price).toBeNull();
+
+  await wallet.locator('input[type=file]').first().setInputFiles(file('hotel-price.pdf'));
+  const priceReview = page.getByRole('dialog');
+  await expect(priceReview.getByText('125.50 USD', { exact: true })).toBeVisible();
+  await priceReview.getByRole('button', { name: 'CONFIRM UPDATES (1)' }).click();
+  await expect(priceReview).toHaveCount(0);
+  expect(updates[1]).toEqual({
+    upload_id: 'hotel-price-upload',
+    expected_updated_at: '2026-01-01T10:01:00Z',
+    price: 125.5,
+    currency: 'USD',
+  });
+  expect(current.price).toBe(125.5);
+  expect(current.currency).toBe('USD');
 });
