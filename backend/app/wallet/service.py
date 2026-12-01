@@ -28,7 +28,7 @@ from app.services.wallet_storage import (
     calculate_sha256,
     delete_ticket_attachments_files,
     get_temp_upload,
-    promote_temp_upload,
+    promote_temp_uploads,
     save_ticket_attachment,
 )
 
@@ -319,12 +319,12 @@ async def create_ticket(
         pinned=data.pinned,
     )
     session.add(new_ticket)
-    if data.upload_id:
-        attachment = await promote_temp_upload(
-            data.upload_id, trip_id, user.id if user else None, new_ticket.id, session
+    upload_ids = ([data.upload_id] if data.upload_id else []) + (data.upload_ids or [])
+    if upload_ids:
+        attachments = await promote_temp_uploads(
+            upload_ids, trip_id, user.id if user else None, new_ticket.id, session
         )
-        if attachment is None:
-            await session.rollback()
+        if attachments is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Scan upload unavailable. Scan the original file again before saving.",

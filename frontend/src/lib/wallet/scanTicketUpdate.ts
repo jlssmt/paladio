@@ -1,5 +1,5 @@
 import type { TravelDocumentDraft, TripTicket } from '@/hooks/useTripTickets';
-import { ticketDateTimeToInput } from './ticketDateTime';
+import { ticketDateTimeForSave, ticketDateTimeToInput } from './ticketDateTime';
 
 const ticketFieldLabels = {
   seat_or_room: 'wallet.field_seat_room',
@@ -123,6 +123,197 @@ export function matchScanTicket(draft: TravelDocumentDraft, tickets: TripTicket[
   if (draft.scan_update_eligible === false) return undefined;
   const candidates = tickets.filter((ticket) => matches(ticket, draft));
   return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+export interface ScanDraftGroup {
+  draft: TravelDocumentDraft;
+  sourceDraftIndexes: number[];
+}
+
+function batchFlightKey(draft: TravelDocumentDraft) {
+  const metadata = draft.metadata;
+  const holder = flightHolderKey(draft.holder_name);
+  const number = flightNumber(metadata.flight_number);
+  const departureDay = departureWallTime(draft.start_time, draft.start_tz).slice(0, 10);
+  const origin = normalized(metadata.origin_iata);
+  const destination = normalized(metadata.destination_iata);
+  const passengerCount = metadata.passenger_count == null ? null : Number(metadata.passenger_count);
+  if (draft.ticket_type !== 'flight' || draft.scan_update_eligible === false
+    || !draft.upload_id || !holder || !number || !/^\d{4}-\d{2}-\d{2}$/.test(departureDay)
+    || !origin || !destination || (passengerCount !== null && passengerCount !== 1)) {
+    return undefined;
+  }
+  return [number, departureDay, origin, destination, holder].join('|');
+}
+
+function validDate(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
+function timestampKey(value: unknown, zone?: string | null) {
+  if (typeof value !== 'string') return undefined;
+  const raw = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return validDate(raw) ? `date:${raw}` : undefined;
+  }
+  const parts = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(raw);
+  if (!parts || !validDate(parts[1]) || Number(parts[2]) > 23
+    || Number(parts[3]) > 59 || Number(parts[4] ?? 0) > 59) return undefined;
+  if (parts[5]) {
+    const instant = Date.parse(raw.replace(' ', 'T'));
+    return Number.isFinite(instant) ? `instant:${Math.floor(instant / 60_000)}` : undefined;
+  }
+  const wallTime = `${parts[1]}T${parts[2]}:${parts[3]}`;
+  // An offsetless value without a named zone stays a wall time, never browser-local time.
+  if (!zone?.trim()) return `wall:${wallTime}`;
+  try {
+    const instant = ticketDateTimeForSave(wallTime, zone.trim());
+    return instant ? `instant:${Math.floor(Date.parse(instant) / 60_000)}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function timestampsCompatible(drafts: TravelDocumentDraft[], key: 'start_time' | 'end_time') {
+  const zoneKey = key === 'start_time' ? 'start_tz' : 'end_tz';
+  const keys = drafts
+    .map((draft) => timestampKey(draft[key], draft[zoneKey]))
+    .filter((value): value is string => Boolean(value));
+  return new Set(keys).size <= 1;
+}
+
+function mergeFlightDrafts(drafts: TravelDocumentDraft[]): TravelDocumentDraft {
+  const first = drafts[0];
+  const merged: TravelDocumentDraft = {
+    ...first,
+    upload_ids: drafts.map(({ upload_id }) => upload_id!).filter(Boolean),
+    source_filenames: drafts.map(({ source_filename }) => source_filename).filter(
+      (filename): filename is string => Boolean(filename),
+    ),
+    metadata: {},
+    warnings: [...new Set(drafts.flatMap(({ warnings }) => warnings))],
+  };
+  let hasConflicts = false;
+  const mergeValue = (key: keyof TravelDocumentDraft, normalize = normalized) => {
+    const values = drafts.map((draft) => draft[key]).filter(
+      (value) => value != null && value !== '',
+    );
+    if (values.length === 0) return undefined;
+    const distinct = new Set(values.map(normalize));
+    if (distinct.size > 1) {
+      hasConflicts = true;
+      return undefined;
+    }
+    return values[0] as TravelDocumentDraft[typeof key];
+  };
+
+  for (const key of [
+    'provider', 'reference_code', 'holder_name', 'start_tz', 'end_tz',
+    'seat_or_room', 'location_or_venue', 'access_code', 'notes',
+  ] as const) {
+    merged[key] = mergeValue(key, key === 'holder_name' ? flightHolderKey : normalized) as never;
+  }
+  for (const key of ['start_time', 'end_time'] as const) {
+    const values = drafts.flatMap((draft) => {
+      const value = draft[key];
+      const canonical = timestampKey(
+        value,
+        key === 'start_time' ? draft.start_tz : draft.end_tz,
+      );
+      return canonical && typeof value === 'string' ? [{ value, canonical }] : [];
+    });
+    if (new Set(values.map(({ canonical }) => canonical)).size > 1) {
+      hasConflicts = true;
+    } else {
+      merged[key] = values[0]?.value;
+    }
+  }
+  merged.title = first.title || drafts.find(({ title }) => title)?.title || '';
+
+  const metadataKeys = new Set(drafts.flatMap(({ metadata }) => Object.keys(metadata)));
+  for (const key of metadataKeys) {
+    const normalize = key === 'flight_number'
+      ? (value: unknown) => flightNumber(value) || normalized(value)
+      : (value: unknown) => typeof value === 'string' ? normalized(value) : JSON.stringify(value);
+    const values = drafts.map(({ metadata }) => metadata[key]).filter(
+      (value) => value != null && value !== '',
+    );
+    if (new Set(values.map(normalize)).size > 1) {
+      hasConflicts = true;
+      continue;
+    }
+    if (values.length) merged.metadata[key] = values[0];
+  }
+
+  const barcodeValues = drafts.map(({ barcode_value }) => barcode_value).filter(Boolean);
+  const barcodeFormats = drafts.map(({ barcode_format }) => barcode_format).filter(Boolean);
+  if (new Set(barcodeValues).size > 1) {
+    merged.barcode_value = null;
+    merged.barcode_format = null;
+    hasConflicts = true;
+  } else {
+    merged.barcode_value = barcodeValues[0] ?? null;
+    merged.barcode_format = new Set(barcodeFormats).size > 1 ? null : barcodeFormats[0] ?? null;
+    if (new Set(barcodeFormats).size > 1) hasConflicts = true;
+  }
+
+  const priced = drafts.filter(({ price }) => price != null);
+  const pricePairs = new Set(priced.map(({ price, currency }) =>
+    `${price}:${normalized(currency || 'EUR')}`,
+  ));
+  if (pricePairs.size === 1 && priced.length) {
+    merged.price = priced[0].price;
+    merged.currency = priced[0].currency;
+  } else if (pricePairs.size > 1) {
+    merged.price = null;
+    merged.currency = null;
+    hasConflicts = true;
+  } else {
+    merged.price = null;
+    const currencies = new Set(drafts.map(({ currency }) => normalized(currency)).filter(Boolean));
+    merged.currency = currencies.size === 1 ? drafts.find(({ currency }) => currency)?.currency : null;
+  }
+  if (hasConflicts) merged.warnings.push('wallet.scan_conflicting_fields_omitted');
+  return merged;
+}
+
+export function groupScanDrafts(
+  drafts: TravelDocumentDraft[],
+  tickets: TripTicket[],
+  suggestedDraftIndexes: ReadonlySet<number> = new Set(),
+): ScanDraftGroup[] {
+  const byLeg = new Map<string, number[]>();
+  drafts.forEach((draft, index) => {
+    if (suggestedDraftIndexes.has(index) || tickets.some((ticket) => matches(ticket, draft))) return;
+    const key = batchFlightKey(draft);
+    if (key) byLeg.set(key, [...(byLeg.get(key) ?? []), index]);
+  });
+
+  const grouped = new Map<number, ScanDraftGroup>();
+  const consumed = new Set<number>();
+  for (const indexes of byLeg.values()) {
+    const uploadIds = indexes.map((index) => drafts[index].upload_id);
+    if (indexes.length < 2 || new Set(uploadIds).size !== indexes.length || indexes.length > 10) continue;
+    const members = indexes.map((index) => drafts[index]);
+    if (!timestampsCompatible(members, 'start_time')) continue;
+    const references = new Set(members.map(({ reference_code }) => normalized(reference_code)).filter(Boolean));
+    if (references.size > 1) continue;
+    grouped.set(indexes[0], {
+      draft: mergeFlightDrafts(members),
+      sourceDraftIndexes: indexes,
+    });
+    indexes.slice(1).forEach((index) => consumed.add(index));
+  }
+
+  return drafts.flatMap((draft, index) => consumed.has(index)
+    ? []
+    : [grouped.get(index) ?? { draft, sourceDraftIndexes: [index] }]);
 }
 
 export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTicket[], uploadId?: string | null) {

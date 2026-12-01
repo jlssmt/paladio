@@ -400,9 +400,9 @@ function ScanReviewDialog({
                     <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-primary, #0F172A)' }}>
                       {t('wallet.include_draft', { number: idx + 1 })}
                     </span>
-                    {draft.source_filename && (
-                      <span style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>
-                        {draft.source_filename}
+                    {(draft.source_filenames ?? (draft.source_filename ? [draft.source_filename] : [])).length > 0 && (
+                      <span style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)', overflowWrap: 'anywhere' }}>
+                        {(draft.source_filenames ?? [draft.source_filename]).join(' · ')}
                       </span>
                     )}
                   </label>
@@ -472,7 +472,7 @@ function ScanReviewDialog({
                     {warnings.map((w, wIdx) => (
                       <div key={wIdx} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                         <AlertTriangleIcon size={12} color="#D97706" />
-                        <span>{w}</span>
+                        <span>{w === 'wallet.scan_conflicting_fields_omitted' ? t(w) : w}</span>
                       </div>
                     ))}
                   </div>

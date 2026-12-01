@@ -25,6 +25,19 @@ def test_update_accepts_offset_start_with_date_only_end():
     assert update.end_time == datetime(2026, 12, 21)
 
 
+def test_create_accepts_legacy_or_bounded_distinct_upload_ids():
+    assert TripTicketCreate(title="Flight", upload_id="single").upload_id == "single"
+    assert TripTicketCreate(title="Flight", upload_ids=["first", "second"]).upload_ids == [
+        "first",
+        "second",
+    ]
+
+    with pytest.raises(ValueError):
+        TripTicketCreate(title="Flight", upload_ids=["same", "same"])
+    with pytest.raises(ValueError):
+        TripTicketCreate(title="Flight", upload_ids=[str(index) for index in range(11)])
+
+
 @pytest.mark.parametrize(
     "model", [TripTicketCreate, TripTicketUpdate], ids=["create", "update"]
 )

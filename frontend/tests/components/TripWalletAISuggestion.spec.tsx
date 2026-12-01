@@ -99,3 +99,58 @@ test('AI ticket suggestion is advisory until the user selects it', async ({ moun
   });
   expect(scanUpdateCalls).toBe(0);
 });
+
+test('multi-file scans keep AI suggestions attached to the correct draft index', async ({ mount, page }) => {
+  await page.addInitScript(() => {
+    window.__PALADIO_RUNTIME_CONFIG__ = { apiUrl: window.location.origin };
+  });
+  const existingTicket = {
+    id: 'ticket-existing',
+    trip_id: 'trip-1',
+    ticket_type: 'hotel',
+    title: 'Grand Hotel Madrid',
+    status: 'confirmed',
+    metadata: {},
+    source: 'manual',
+    visibility: 'trip',
+    pinned: false,
+    drift: false,
+    user_modified: false,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    attachments: [],
+  };
+  await page.route('**/trips/trip-1/tickets**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/scan')) {
+      const filename = /filename="([^"]+)"/.exec(request.postData() ?? '')?.[1] ?? '';
+      return route.fulfill({ json: {
+        upload_id: filename === 'suggested.pdf' ? 'suggested-upload' : 'plain-upload',
+        drafts: [{
+          ticket_type: 'hotel',
+          title: filename,
+          status: 'confirmed',
+          metadata: {},
+          field_confidence: {},
+          warnings: [],
+        }],
+        ...(filename === 'suggested.pdf'
+          ? { ticket_suggestions: [{ draft_index: 0, ticket_id: existingTicket.id }] }
+          : {}),
+      } });
+    }
+    return route.fulfill({ json: { tickets: [existingTicket], suggestions: [], has_drift: false } });
+  });
+
+  await mount(<TripWalletView tripId="trip-1" itinerary={null} />);
+  await page.locator('input[type="file"]').first().setInputFiles([
+    { name: 'plain.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF plain') },
+    { name: 'suggested.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF suggested') },
+  ]);
+  const review = page.getByRole('dialog');
+  await expect(review.locator('input[type="checkbox"]')).toHaveCount(2);
+  await expect(review.getByRole('note')).toHaveCount(1);
+  await expect(review.getByRole('note')).toContainText('Grand Hotel Madrid');
+  await expect(review.getByRole('combobox', { name: 'Save draft #2 as' })).toBeVisible();
+});

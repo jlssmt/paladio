@@ -4452,6 +4452,7 @@
     "scan_coach": "车厢",
     "scan_in_progress": "请完成当前的扫描审核，再附加其他文档。",
     "duplicate_document": "已跳过重复文档。",
+    "scan_conflicting_fields_omitted": "冲突的扫描信息已留空；请检查附加的源文件。",
     "review_scanned_title": "审核已扫描的凭证（{count}）",
     "room_label": "房间",
     "room_number": "{room} 房",

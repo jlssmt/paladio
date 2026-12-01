@@ -4452,6 +4452,7 @@
     "scan_coach": "WAGEN",
     "scan_in_progress": "Schließe die aktuelle Scan-Prüfung ab, bevor du ein weiteres Dokument anhängst.",
     "duplicate_document": "Dieses Dokument wurde übersprungen, weil es doppelt vorhanden ist.",
+    "scan_conflicting_fields_omitted": "Widersprüchliche Scan-Angaben wurden leer gelassen. Prüfe die angehängten Quelldokumente.",
     "review_scanned_title": "GESCANNTE TICKETS PRÜFEN ({count})",
     "room_label": "ZIMMER",
     "room_number": "ZIMMER {room}",

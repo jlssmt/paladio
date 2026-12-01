@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.travel_document import TravelDocumentDraft
@@ -146,7 +146,19 @@ class TripTicketBase(BaseModel):
 
 
 class TripTicketCreate(TripTicketBase):
-    upload_id: str | None = None
+    upload_id: str | None = Field(None, min_length=1, max_length=64)
+    upload_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
+        None, min_length=1, max_length=10
+    )
+
+    @model_validator(mode="after")
+    def validate_upload_ids(self) -> "TripTicketCreate":
+        upload_ids = ([self.upload_id] if self.upload_id else []) + (
+            self.upload_ids or []
+        )
+        if len(upload_ids) > 10 or len(set(upload_ids)) != len(upload_ids):
+            raise ValueError("Scan upload IDs must be distinct and no more than 10.")
+        return self
 
 
 class TripTicketUpdate(BaseModel):
