@@ -52,10 +52,17 @@ for (const width of [1600, 390]) {
       await tabs.getByRole('button', { name: tabName, exact: true }).click();
       const pane = page.locator('.trip-workspace-screen > div > .animate-tab-pane');
       await expect(pane).toBeVisible();
-      await pane.evaluate(async (el) => {
-        await Promise.all(el.getAnimations().map((animation) => animation.finished));
-      });
       const heading = pane.locator('h2').first();
+      await expect(heading).toHaveText(tabName === 'Wallet' ? 'Wallet' : 'MEDIA VAULT & MOSAIC');
+      await heading.evaluate(async (el) => {
+        const pane = el.closest<HTMLElement>('.animate-tab-pane');
+        if (!pane) throw new Error('Heading is outside its animated tab pane');
+        const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await nextFrame();
+        await Promise.all(pane.getAnimations().map((animation) => animation.finished));
+        await nextFrame();
+        await nextFrame();
+      });
       await expect(heading).toBeVisible();
       return heading.evaluate((el) => {
         const rect = el.getBoundingClientRect();
