@@ -1249,9 +1249,9 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
           )}
         </div>
 
-        {/* Tab 2: Keep the full Wallet scroll surface above the mounted Plan panel. */}
+        {/* Tab 2: Wallet */}
         {activeTab === 'wallet' && (
-          <div key="wallet" className="animate-tab-pane" style={{ position: 'relative', zIndex: 1, height: '100%', overflowY: 'auto' }}>
+          <div key="wallet" className="animate-tab-pane" style={{ height: '100%', overflowY: 'auto' }}>
             <TripWalletView tripId={trip.id || ''} itinerary={itinerary} />
           </div>
         )}
