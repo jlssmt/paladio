@@ -199,7 +199,7 @@
     
     
       <div class="md-header__source">
-        <a href="https://github.com/Leandro-Juan/Paladio" title="Go to repository" class="md-source" data-md-component="source">
+        <a href="https://github.com/Leandro-Juan/paladio" title="Go to repository" class="md-source" data-md-component="source">
   <div class="md-source__icon md-icon">
     
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
@@ -396,7 +396,7 @@
   </label>
   
     <div class="md-nav__source">
-      <a href="https://github.com/Leandro-Juan/Paladio" title="Go to repository" class="md-source" data-md-component="source">
+      <a href="https://github.com/Leandro-Juan/paladio" title="Go to repository" class="md-source" data-md-component="source">
   <div class="md-source__icon md-icon">
     
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
@@ -1875,7 +1875,7 @@
 
 
   
-    <a href="https://github.com/Leandro-Juan/Paladio/edit/main/docs/self-hosting/reverse-proxy-and-security.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+    <a href="https://github.com/Leandro-Juan/paladio/edit/main/docs/self-hosting/reverse-proxy-and-security.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
       
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
     </a>
@@ -1884,17 +1884,21 @@
 
 
 <h1 id="reverse-proxy-security-and-access-control">Reverse proxy, security, and access control<a class="headerlink" href="#reverse-proxy-security-and-access-control" title="Permanent link">&para;</a></h1>
-<p>Expose Paladio safely behind <strong>Caddy</strong>, <strong>Nginx</strong>, or <strong>Traefik</strong> with WebSocket upgrade support for <code>/api/ws/*</code> and <code>/mcp</code>, enforce production cryptographic keys, manage trip Role-Based Access Control (RBAC), and reset locked-out passwords from the server CLI.</p>
+<p>Expose Paladio safely behind <strong>Caddy</strong>, <strong>Nginx</strong>, or <strong>Traefik</strong> with WebSocket upgrade support for <code>/api/ws/*</code>, enforce production cryptographic keys and container hardening, manage trip access control, and reset locked-out passwords from the server CLI.</p>
 <h2 id="production-security-checklist">Production security checklist<a class="headerlink" href="#production-security-checklist" title="Permanent link">&para;</a></h2>
 <p>Running Paladio on a LAN or public domain with <code>ENVIRONMENT=production</code> activates strict startup and encryption invariants across <code>backend/app/core/</code>.</p>
 <ol>
-<li><strong>Generate dedicated secrets</strong>: Set high-entropy values for <code>POSTGRES_PASSWORD</code>, <code>JWT_SECRET_KEY</code> (<code>openssl rand -hex 32</code>), and <code>WALLET_ENCRYPTION_KEY</code> (valid 32-byte URL-safe base64 Fernet key generated via <code>openssl rand 32 | openssl base64 -A | tr '+/' '-_'</code>). If <code>JWT_SECRET_KEY</code> or <code>WALLET_ENCRYPTION_KEY</code> is omitted, Paladio auto-generates and persists <code>0600</code> keys in <code>/data/.jwt_secret</code> and <code>/data/.wallet_key</code> when the <code>/data</code> volume is writable, and fails fast in <code>ENVIRONMENT=production</code> if <code>/data</code> is not writable.</li>
+<li><strong>Generate dedicated secrets</strong>: Set high-entropy values for <code>POSTGRES_PASSWORD</code>, <code>JWT_SECRET_KEY</code> (<code>openssl rand -hex 32</code>), and <code>WALLET_ENCRYPTION_KEY</code> (valid 32-byte URL-safe base64 Fernet key generated via <code>openssl rand 32 | openssl base64 -A | tr '+/' '-_'</code>). <code>scripts/install/install.sh</code> generates these automatically and writes <code>.env</code> with <code>chmod 600</code>. If <code>JWT_SECRET_KEY</code> or <code>WALLET_ENCRYPTION_KEY</code> is omitted, Paladio auto-generates and persists <code>0600</code> keys in <code>/data/.jwt_secret</code> and <code>/data/.wallet_key</code> when <code>/data</code> is writable, and fails fast in <code>ENVIRONMENT=production</code> if <code>/data</code> is not writable. <code>WALLET_ENCRYPTION_KEY</code> encrypts Bookings Wallet <code>access_code</code> and <code>barcode_value</code> fields; optional LLM, embedding, and integration keys are stored in PostgreSQL <code>system_config</code> and masked in API responses.</li>
 <li><strong>Restrict CORS origins &amp; configure public API URL</strong>: When exposing Paladio at a public domain behind TLS, set <code>ALLOWED_ORIGINS=https://paladio.example.com</code> on <code>api</code> and <code>PALADIO_PUBLIC_API_URL=https://paladio.example.com/api</code> on <code>frontend</code>.</li>
 <li><strong>Keep public registration closed</strong>: Leave <code>ALLOW_PUBLIC_REGISTRATION=false</code> (the default) and create household or team accounts from <strong>Settings</strong> (<code>/config</code> under <strong>Authorized Users</strong>).</li>
-<li><strong>Keep internal services off the host</strong>: <code>docker-compose.yml</code> keeps PostgreSQL (<code>5432</code>), Redis (<code>6379</code>), and Valhalla (<code>8002</code>) strictly on the internal Docker network so only <code>frontend</code> (<code>3000</code>) and <code>api</code> (<code>8000</code>) bind host ports (add <code>docker-compose.dev.yml</code> if you need localhost DB/Redis/Valhalla ports for development).</li>
+<li><strong>Harden containers and keep internal services off the host</strong>: <code>docker-compose.yml</code> sets <code>security_opt: [no-new-privileges:true]</code>, runs app and Valhalla services as non-root UID <code>10001</code> (with <code>migrate</code> dropping privileges via <code>setpriv</code>), and keeps PostgreSQL (<code>5432</code>), Redis (<code>6379</code>), and Valhalla (<code>8002</code>) strictly on the internal Docker network so only <code>frontend</code> (<code>3000</code>) and <code>api</code> (<code>8000</code>) bind host ports (add <code>docker-compose.dev.yml</code> only when you need localhost DB/Redis/Valhalla ports for local development).</li>
 </ol>
 <h2 id="reverse-proxy-configurations-with-websockets">Reverse proxy configurations (with WebSockets)<a class="headerlink" href="#reverse-proxy-configurations-with-websockets" title="Permanent link">&para;</a></h2>
-<p>Route <code>/api/*</code> and <code>/mcp</code> to <code>127.0.0.1:8000</code> (backend FastAPI) and all remaining traffic to <code>127.0.0.1:3000</code> (Next.js frontend), preserving <code>Upgrade</code> and <code>Connection</code> headers for <code>/api/ws/stream</code> and <code>/api/ws/trip-agent/{trip_id}</code>.</p>
+<p>Route <code>/api/*</code> to <code>127.0.0.1:8000</code> (backend FastAPI) and all remaining traffic to <code>127.0.0.1:3000</code> (Next.js frontend), preserving <code>Upgrade</code> and <code>Connection</code> headers for <code>/api/ws/stream</code> and <code>/api/ws/trip-agent/{trip_id}</code>.</p>
+<div class="admonition warning">
+<p class="admonition-title">Keep <code>/mcp</code> local</p>
+<p>Do not expose <code>/mcp</code> through a public-domain reverse proxy. <code>verify_origin_and_host</code> (<code>backend/app/mcp/auth.py</code>) enforces a strict localhost <code>Host</code> and <code>Origin</code> allowlist (<code>localhost</code>, <code>127.0.0.1</code>, <code>0.0.0.0</code>) to block DNS rebinding, so public-hostname requests to <code>/mcp</code> are rejected by design. Connect MCP clients locally, over <code>stdio</code> (<code>PALADIO_API_TOKEN</code>), or through an SSH tunnel or private VPN.</p>
+</div>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Caddy</label><label for="__tabbed_1_2">Nginx</label><label for="__tabbed_1_3">Traefik (Docker labels)</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -1902,13 +1906,10 @@
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">    </span><span class="k">handle</span><span class="w"> </span>/api/*<span class="w"> </span><span class="p">{</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">        </span><span class="k">reverse_proxy</span><span class="w"> </span>127.0.0.1:8000
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="k">handle</span><span class="w"> </span>/mcp*<span class="w"> </span><span class="p">{</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">        </span><span class="k">reverse_proxy</span><span class="w"> </span>127.0.0.1:8000
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="k">handle</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">        </span><span class="k">reverse_proxy</span><span class="w"> </span>127.0.0.1:3000
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">    </span><span class="k">handle</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">        </span><span class="k">reverse_proxy</span><span class="w"> </span>127.0.0.1:3000
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">}</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">}</span>
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
@@ -1926,26 +1927,19 @@
 </span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">        </span><span class="kn">proxy_read_timeout</span><span class="w"> </span><span class="s">3600s</span><span class="p">;</span>
 </span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">    </span><span class="p">}</span>
 </span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>
-</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/mcp</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8000</span><span class="p">;</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:3000</span><span class="p">;</span>
 </span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">        </span><span class="kn">proxy_http_version</span><span class="w"> </span><span class="mi">1</span><span class="s">.1</span><span class="p">;</span>
 </span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">Host</span><span class="w"> </span><span class="nv">$host</span><span class="p">;</span>
-</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">        </span><span class="kn">proxy_buffering</span><span class="w"> </span><span class="no">off</span><span class="p">;</span>
+</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">X-Forwarded-Proto</span><span class="w"> </span><span class="nv">$scheme</span><span class="p">;</span>
 </span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a>
-</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:3000</span><span class="p">;</span>
-</span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">        </span><span class="kn">proxy_http_version</span><span class="w"> </span><span class="mi">1</span><span class="s">.1</span><span class="p">;</span>
-</span><span id="__span-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">Host</span><span class="w"> </span><span class="nv">$host</span><span class="p">;</span>
-</span><span id="__span-1-26"><a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">X-Forwarded-Proto</span><span class="w"> </span><span class="nv">$scheme</span><span class="p">;</span>
-</span><span id="__span-1-27"><a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-1-28"><a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a><span class="p">}</span>
+</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="p">}</span>
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Add these labels to your api and frontend services when routing via Traefik:</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="c1"># api:</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="c1">#   - "traefik.http.routers.paladio-api.rule=Host(`paladio.example.com`) &amp;&amp; (PathPrefix(`/api`) || PathPrefix(`/mcp`))"</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="c1">#   - "traefik.http.routers.paladio-api.rule=Host(`paladio.example.com`) &amp;&amp; PathPrefix(`/api`)"</span>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1">#   - "traefik.http.services.paladio-api.loadbalancer.server.port=8000"</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="c1"># frontend:</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="c1">#   - "traefik.http.routers.paladio-ui.rule=Host(`paladio.example.com`)"</span>
@@ -1955,13 +1949,16 @@
 </div>
 </div>
 <h2 id="authentication-trip-rbac-and-password-resets">Authentication, trip RBAC, and password resets<a class="headerlink" href="#authentication-trip-rbac-and-password-resets" title="Permanent link">&para;</a></h2>
-<p>Paladio protects user credentials with <code>PBKDF2-HMAC-SHA256</code> (100,000 iterations, 32-byte random salt, constant-time <code>hmac.compare_digest</code>), HS256 JWTs, and three-tier per-trip access control (<code>core/access.py</code>).</p>
+<p>Paladio protects user credentials with <code>PBKDF2-HMAC-SHA256</code> (100,000 iterations, 32-byte random salt, constant-time <code>hmac.compare_digest</code>), HS256 JWTs, and per-trip access control (<code>backend/app/core/access.py</code>).</p>
 <ul>
-<li><strong>Trip access levels</strong>: <code>OWNER</code> (<code>trip.user_id == user.id</code>), <code>EDITOR</code> (any <code>TripParticipantModel</code> linked to that user account), and <code>VIEWER</code> (read-only access enforced by <code>assert_trip_access</code>). Legacy local trips with <code>trip.user_id IS NULL</code> grant local owner access automatically in single-user self-hosted deployments.</li>
-<li><strong>Sovereign CLI password reset</strong>: If an administrator loses their password, reset it directly on the host without external recovery emails:</li>
+<li><strong>Trip access levels</strong>: <code>OWNER</code> (<code>trip.user_id == user.id</code>) and <code>EDITOR</code> (any <code>TripParticipantModel</code> linked to that user account), with <code>VIEWER</code> enforced as the minimum read-only threshold in <code>assert_trip_access</code>. Unowned local trips (<code>trip.user_id IS NULL</code>) grant local <code>OWNER</code> access automatically in single-user self-hosted deployments.</li>
+<li><strong>Sovereign CLI password reset</strong>: If an administrator loses their password, reset it interactively on the host so the new password never appears in shell history or process listings:</li>
 </ul>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>api<span class="w"> </span>python<span class="w"> </span>scripts/reset_password.py<span class="w"> </span>admin<span class="w"> </span>new_strong_password_here
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>api<span class="w"> </span>python<span class="w"> </span>scripts/reset_password.py<span class="w"> </span>admin
 </span></code></pre></div>
+<ul>
+<li><strong>Reporting vulnerabilities</strong>: Report security bugs privately via <a href="https://github.com/Leandro-Juan/paladio/security/advisories/new">GitHub Security Advisories</a> following <a href="https://github.com/Leandro-Juan/paladio/blob/main/.github/SECURITY.md">SECURITY.md</a>, never in a public issue or PR.</li>
+</ul>
 
 
 
