@@ -4452,6 +4452,7 @@
     "scan_coach": "VAGÓN",
     "scan_in_progress": "Termina la revisión actual antes de adjuntar otro documento.",
     "duplicate_document": "Se omitió el documento duplicado.",
+    "scan_conflicting_fields_omitted": "Se dejaron en blanco los datos escaneados que no coincidían; revisa los documentos adjuntos.",
     "review_scanned_title": "REVISAR CREDENCIALES ESCANEADAS ({count})",
     "room_label": "HABITACIÓN",
     "room_number": "HABITACIÓN {room}",

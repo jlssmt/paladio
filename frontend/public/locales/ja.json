@@ -4452,6 +4452,7 @@
     "scan_coach": "号車",
     "scan_in_progress": "別の書類を添付する前に、現在のスキャン結果の確認を完了してください。",
     "duplicate_document": "重複する書類はスキップされました。",
+    "scan_conflicting_fields_omitted": "読み取り結果が一致しない項目は空欄にしました。添付された原本を確認してください。",
     "review_scanned_title": "スキャン済み証票の確認 ({count})",
     "room_label": "部屋",
     "room_number": "{room}号室",

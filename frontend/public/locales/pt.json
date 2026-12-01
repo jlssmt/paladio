@@ -4452,6 +4452,7 @@
     "scan_coach": "VAGÃO",
     "scan_in_progress": "Conclua a revisão atual antes de anexar outro documento.",
     "duplicate_document": "O documento duplicado foi ignorado.",
+    "scan_conflicting_fields_omitted": "Os dados de leitura divergentes foram deixados em branco; confira os documentos anexados.",
     "review_scanned_title": "REVISAR CREDENCIAIS DIGITALIZADAS ({count})",
     "room_label": "QUARTO",
     "room_number": "QUARTO {room}",

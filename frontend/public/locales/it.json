@@ -4452,6 +4452,7 @@
     "scan_coach": "CARROZZA",
     "scan_in_progress": "Completa la verifica in corso prima di allegare un altro documento.",
     "duplicate_document": "Il documento duplicato è stato ignorato.",
+    "scan_conflicting_fields_omitted": "I dati di scansione in conflitto sono stati lasciati vuoti; controlla i documenti allegati.",
     "review_scanned_title": "VERIFICA CREDENZIALI SCANSIONATE ({count})",
     "room_label": "CAMERA",
     "room_number": "CAMERA {room}",

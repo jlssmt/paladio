@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.wallet_encryption import decrypt_wallet_secret
 from app.db.models import TripParticipantModel, TripTicketModel, UserModel
+from app.services import wallet_storage
 from app.services.travel_document_scanner import classify_text_document, parse_iata_bcbp
 from app.services.wallet_storage import save_temp_upload
 
@@ -769,6 +770,126 @@ async def test_one_scan_attaches_to_every_ticket_it_creates(async_client: AsyncC
     )
     assert other_scan.status_code == 200
     assert other_scan.json()["drafts"]
+
+
+@pytest.mark.asyncio
+async def test_create_ticket_promotes_multiple_staged_uploads_atomically(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    trip_ids = []
+    for destination in ("Madrid", "Lisbon"):
+        response = await async_client.post(
+            "/api/trips/",
+            json={
+                "destination": destination,
+                "start_date": "2026-10-18T10:00:00",
+                "end_date": "2026-10-23T15:00:00",
+                "itinerary_data": {"days": []},
+            },
+        )
+        assert response.status_code == 201
+        trip_ids.append(response.json()["id"])
+    owner_trip, other_trip = trip_ids
+
+    owned_uploads = [
+        await save_temp_upload(
+            f"synthetic ticket source {index}".encode(),
+            f"source-{index}.pdf",
+            "application/pdf",
+            other_trip,
+            None,
+        )
+        for index in range(2)
+    ]
+    tickets_url = f"/api/trips/{other_trip}/tickets"
+    created = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "flight",
+            "title": "Synthetic flight",
+            "status": "confirmed",
+            "upload_ids": owned_uploads,
+            "source": "scan",
+        },
+    )
+    assert created.status_code == 201, created.text
+    ticket = created.json()
+    assert len(ticket["attachments"]) == 2
+    assert {attachment["filename"] for attachment in ticket["attachments"]} == {
+        "source-0.pdf",
+        "source-1.pdf",
+    }
+
+    foreign_upload = await save_temp_upload(
+        b"foreign staged source", "foreign.pdf", "application/pdf", owner_trip, None
+    )
+    another_owned_upload = await save_temp_upload(
+        b"another staged source", "owned.pdf", "application/pdf", other_trip, None
+    )
+    foreign_create = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "flight",
+            "title": "Must not be created",
+            "upload_ids": [foreign_upload, another_owned_upload],
+            "source": "scan",
+        },
+    )
+    assert foreign_create.status_code == 404
+    assert len((await async_client.get(tickets_url)).json()) == 1
+
+    failed_uploads = [
+        await save_temp_upload(
+            f"synthetic retry source {index}".encode(),
+            f"retry-{index}.pdf",
+            "application/pdf",
+            other_trip,
+            None,
+        )
+        for index in range(2)
+    ]
+    original_save = wallet_storage.save_ticket_attachment
+    written_paths: list[Path] = []
+    calls = 0
+
+    async def fail_second_attachment(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("Storage interrupted")
+        attachment = await original_save(*args, **kwargs)
+        written_paths.append(Path(attachment.storage_path))
+        return attachment
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wallet_storage, "save_ticket_attachment", fail_second_attachment)
+        with pytest.raises(OSError, match="Storage interrupted"):
+            await async_client.post(
+                tickets_url,
+                json={
+                    "ticket_type": "flight",
+                    "title": "Must roll back",
+                    "upload_ids": failed_uploads,
+                    "source": "scan",
+                },
+            )
+
+    assert calls == 2
+    assert written_paths and all(not path.exists() for path in written_paths)
+    assert len((await async_client.get(tickets_url)).json()) == 1
+
+    retry = await async_client.post(
+        tickets_url,
+        json={
+            "ticket_type": "flight",
+            "title": "Retry after rollback",
+            "upload_ids": failed_uploads,
+            "source": "scan",
+        },
+    )
+    assert retry.status_code == 201, retry.text
+    assert len(retry.json()["attachments"]) == 2
+    assert len((await async_client.get(tickets_url)).json()) == 2
 
 
 @pytest.mark.asyncio

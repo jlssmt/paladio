@@ -148,6 +148,39 @@ async def promote_temp_upload(
     return await save_ticket_attachment(ticket_id, *temp_data, session)
 
 
+async def promote_temp_uploads(
+    upload_ids: list[str],
+    trip_id: str,
+    uploader_id: str | None,
+    ticket_id: str,
+    session: AsyncSession,
+) -> list[TripTicketAttachmentModel] | None:
+    attachments: list[TripTicketAttachmentModel] = []
+    try:
+        uploads = [
+            await get_temp_upload(upload_id, trip_id, uploader_id)
+            for upload_id in upload_ids
+        ]
+        if any(upload is None for upload in uploads):
+            await session.rollback()
+            return None
+
+        for upload in uploads:
+            assert upload is not None
+            attachments.append(
+                await save_ticket_attachment(
+                    ticket_id, *upload, session, commit=False
+                )
+            )
+        await session.commit()
+        return attachments
+    except Exception:
+        await session.rollback()
+        for attachment in attachments:
+            Path(attachment.storage_path).unlink(missing_ok=True)
+        raise
+
+
 async def save_ticket_attachment(
     ticket_id: str,
     content: bytes,
@@ -156,6 +189,7 @@ async def save_ticket_attachment(
     session: AsyncSession,
     *,
     attachment_id: str | None = None,
+    commit: bool = True,
 ) -> TripTicketAttachmentModel:
     sha = calculate_sha256(content)
     size_bytes = len(content)
@@ -178,7 +212,8 @@ async def save_ticket_attachment(
     try:
         final_path.write_bytes(content)
         session.add(attachment)
-        await session.commit()
+        if commit:
+            await session.commit()
     except Exception:
         final_path.unlink(missing_ok=True)
         raise

@@ -25,7 +25,7 @@ import { TicketDetailModal } from './modals/TicketDetailModal';
 import { ScanReviewItem, ScanReviewModal } from './modals/ScanReviewModal';
 import { EmptyState } from '@/components/EmptyState';
 import { TICKET_TYPE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
-import { matchScanTicket, planScanUpdates, proposeScanUpdate } from '@/lib/wallet/scanTicketUpdate';
+import { groupScanDrafts, matchScanTicket, planScanUpdates, proposeScanUpdate } from '@/lib/wallet/scanTicketUpdate';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface TripWalletViewProps {
@@ -77,14 +77,15 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     try {
       const response = await scanFiles(input);
       if (response?.drafts.length) {
-        const updates = planScanUpdates(response.drafts, tickets, response.upload_id);
         const suggestions = new Map(
           (response.ticket_suggestions ?? []).map(({ draft_index, ticket_id }) => [draft_index, ticket_id]),
         );
-        const items = response.drafts.map((draft, index) => ({
+        const groups = groupScanDrafts(response.drafts, tickets, new Set(suggestions.keys()));
+        const updates = planScanUpdates(groups.map(({ draft }) => draft), tickets, response.upload_id);
+        const items = groups.map(({ draft, sourceDraftIndexes }, index) => ({
           draft,
           update: updates[index],
-          suggestedTicketId: suggestions.get(index),
+          suggestedTicketId: suggestions.get(sourceDraftIndexes[0]),
         }));
         confirmedScanTickets.current.clear();
         setScanReview({ response, items, allowTicketAssignment: true });
@@ -153,14 +154,19 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
       const { ticket } = update;
       const current = confirmedScanTickets.current.get(ticket.id) ?? ticket;
       if (!manuallyAssigned && !matchScanTicket(d, [current])) throw new Error(t('wallet.err_save_ticket'));
-      const saved = await applyScanUpdate(
-        applyFields ? update : { ...update, fields: {} },
-        draftUploadId,
-        current.updated_at,
-      );
-      confirmedScanTickets.current.set(ticket.id, saved);
+      for (const uploadId of d.upload_ids ?? [draftUploadId]) {
+        const latest = confirmedScanTickets.current.get(ticket.id) ?? current;
+        const saved = await applyScanUpdate(
+          applyFields ? update : { ...update, fields: {} },
+          uploadId,
+          latest.updated_at,
+        );
+        confirmedScanTickets.current.set(ticket.id, saved);
+      }
       return;
     }
+    const uploadIds = d.upload_ids ?? (draftUploadId ? [draftUploadId] : []);
+    if (uploadIds.length === 0) throw new Error(t('wallet.err_save_ticket'));
     const createPayload: TripTicketCreateInput = {
       ticket_type: d.ticket_type,
       title: d.title,
@@ -182,7 +188,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
       notes: d.notes || undefined,
       metadata: d.metadata,
       source: 'scan',
-      upload_id: draftUploadId,
+      ...(uploadIds.length === 1 ? { upload_id: uploadIds[0] } : { upload_ids: uploadIds }),
     };
     if (!(await createTicket(createPayload))) throw new Error(t('wallet.err_import_drafts'));
   };

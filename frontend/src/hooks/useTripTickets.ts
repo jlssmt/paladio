@@ -37,6 +37,7 @@ export interface TicketAttachment {
 
 export type TripTicketCreateInput = TripTicketUpdateInput & {
   upload_id?: string | null;
+  upload_ids?: string[];
 };
 
 export type TripTicketUpdateInput = Partial<Omit<TripTicket, 'booking_reference' | 'departure_tz' | 'arrival_tz'>>;
@@ -94,7 +95,9 @@ export interface TravelDocumentDraft {
   ticket_type: TicketType;
   title: string;
   source_filename?: string;
+  source_filenames?: string[];
   upload_id?: string | null;
+  upload_ids?: string[];
   provider?: string | null;
   reference_code?: string | null;
   holder_name?: string | null;
@@ -411,6 +414,7 @@ export function useTripTickets(tripId: string) {
       const drafts: TravelDocumentDraft[] = [];
       const failures: ScanFileFailure[] = [];
       const excerpts: string[] = [];
+      const ticketSuggestions: NonNullable<ScanResponse['ticket_suggestions']> = [];
       const seen = new Set<string>();
       let singleFileResponse: ScanResponse | null = null;
 
@@ -429,10 +433,15 @@ export function useTripTickets(tripId: string) {
             continue;
           }
           if (files.length === 1) singleFileResponse = response;
+          const draftOffset = drafts.length;
           drafts.push(...response.drafts.map((draft) => ({
             ...draft,
             source_filename: file.name,
             upload_id: draft.upload_id ?? response.upload_id ?? undefined,
+          })));
+          ticketSuggestions.push(...(response.ticket_suggestions ?? []).map((suggestion) => ({
+            ...suggestion,
+            draft_index: draftOffset + suggestion.draft_index,
           })));
           if (response.raw_text_excerpt) {
             excerpts.push(`${file.name}\n${response.raw_text_excerpt}`);
@@ -458,11 +467,13 @@ export function useTripTickets(tripId: string) {
         return {
           ...singleFileResponse,
           drafts,
+          ticket_suggestions: ticketSuggestions,
           ...(failures.length > 0 ? { failures } : {}),
         };
       }
       return {
         drafts,
+        ticket_suggestions: ticketSuggestions,
         raw_text_excerpt: excerpts.length > 0 ? excerpts.join('\n\n') : undefined,
         failures,
       };

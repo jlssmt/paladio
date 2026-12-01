@@ -125,6 +125,139 @@ export function matchScanTicket(draft: TravelDocumentDraft, tickets: TripTicket[
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
+export interface ScanDraftGroup {
+  draft: TravelDocumentDraft;
+  sourceDraftIndexes: number[];
+}
+
+function batchFlightKey(draft: TravelDocumentDraft) {
+  const metadata = draft.metadata;
+  const holder = flightHolderKey(draft.holder_name);
+  const number = flightNumber(metadata.flight_number);
+  const departureDay = departureWallTime(draft.start_time, draft.start_tz).slice(0, 10);
+  const origin = normalized(metadata.origin_iata);
+  const destination = normalized(metadata.destination_iata);
+  const passengerCount = metadata.passenger_count == null ? null : Number(metadata.passenger_count);
+  if (draft.ticket_type !== 'flight' || draft.scan_update_eligible === false
+    || !draft.upload_id || !holder || !number || !/^\d{4}-\d{2}-\d{2}$/.test(departureDay)
+    || !origin || !destination || (passengerCount !== null && passengerCount !== 1)) {
+    return undefined;
+  }
+  return [number, departureDay, origin, destination, holder].join('|');
+}
+
+function mergeFlightDrafts(drafts: TravelDocumentDraft[]): TravelDocumentDraft {
+  const first = drafts[0];
+  const merged: TravelDocumentDraft = {
+    ...first,
+    upload_ids: drafts.map(({ upload_id }) => upload_id!).filter(Boolean),
+    source_filenames: drafts.map(({ source_filename }) => source_filename).filter(
+      (filename): filename is string => Boolean(filename),
+    ),
+    metadata: {},
+    warnings: [...new Set(drafts.flatMap(({ warnings }) => warnings))],
+  };
+  let hasConflicts = false;
+  const mergeValue = (key: keyof TravelDocumentDraft, normalize = normalized) => {
+    const values = drafts.map((draft) => draft[key]).filter(
+      (value) => value != null && value !== '',
+    );
+    if (values.length === 0) return undefined;
+    const distinct = new Set(values.map(normalize));
+    if (distinct.size > 1) {
+      hasConflicts = true;
+      return undefined;
+    }
+    return values[0] as TravelDocumentDraft[typeof key];
+  };
+
+  for (const key of [
+    'provider', 'reference_code', 'holder_name', 'start_time', 'end_time',
+    'start_tz', 'end_tz', 'seat_or_room', 'location_or_venue', 'access_code', 'notes',
+  ] as const) {
+    merged[key] = mergeValue(key, key === 'holder_name' ? flightHolderKey : normalized) as never;
+  }
+  merged.title = first.title || drafts.find(({ title }) => title)?.title || '';
+
+  const metadataKeys = new Set(drafts.flatMap(({ metadata }) => Object.keys(metadata)));
+  for (const key of metadataKeys) {
+    const normalize = key === 'flight_number'
+      ? (value: unknown) => flightNumber(value) || normalized(value)
+      : (value: unknown) => typeof value === 'string' ? normalized(value) : JSON.stringify(value);
+    const values = drafts.map(({ metadata }) => metadata[key]).filter(
+      (value) => value != null && value !== '',
+    );
+    if (new Set(values.map(normalize)).size > 1) {
+      hasConflicts = true;
+      continue;
+    }
+    if (values.length) merged.metadata[key] = values[0];
+  }
+
+  const barcodeValues = drafts.map(({ barcode_value }) => barcode_value).filter(Boolean);
+  const barcodeFormats = drafts.map(({ barcode_format }) => barcode_format).filter(Boolean);
+  if (new Set(barcodeValues).size > 1) {
+    merged.barcode_value = null;
+    merged.barcode_format = null;
+    hasConflicts = true;
+  } else {
+    merged.barcode_value = barcodeValues[0] ?? null;
+    merged.barcode_format = new Set(barcodeFormats).size > 1 ? null : barcodeFormats[0] ?? null;
+    if (new Set(barcodeFormats).size > 1) hasConflicts = true;
+  }
+
+  const priced = drafts.filter(({ price }) => price != null);
+  const pricePairs = new Set(priced.map(({ price, currency }) =>
+    `${price}:${normalized(currency || 'EUR')}`,
+  ));
+  if (pricePairs.size === 1 && priced.length) {
+    merged.price = priced[0].price;
+    merged.currency = priced[0].currency;
+  } else if (pricePairs.size > 1) {
+    merged.price = null;
+    merged.currency = null;
+    hasConflicts = true;
+  } else {
+    merged.price = null;
+    const currencies = new Set(drafts.map(({ currency }) => normalized(currency)).filter(Boolean));
+    merged.currency = currencies.size === 1 ? drafts.find(({ currency }) => currency)?.currency : null;
+  }
+  if (hasConflicts) merged.warnings.push('wallet.scan_conflicting_fields_omitted');
+  return merged;
+}
+
+export function groupScanDrafts(
+  drafts: TravelDocumentDraft[],
+  tickets: TripTicket[],
+  suggestedDraftIndexes: ReadonlySet<number> = new Set(),
+): ScanDraftGroup[] {
+  const byLeg = new Map<string, number[]>();
+  drafts.forEach((draft, index) => {
+    if (suggestedDraftIndexes.has(index) || tickets.some((ticket) => matches(ticket, draft))) return;
+    const key = batchFlightKey(draft);
+    if (key) byLeg.set(key, [...(byLeg.get(key) ?? []), index]);
+  });
+
+  const grouped = new Map<number, ScanDraftGroup>();
+  const consumed = new Set<number>();
+  for (const indexes of byLeg.values()) {
+    const uploadIds = indexes.map((index) => drafts[index].upload_id);
+    if (indexes.length < 2 || new Set(uploadIds).size !== indexes.length || indexes.length > 10) continue;
+    const members = indexes.map((index) => drafts[index]);
+    const references = new Set(members.map(({ reference_code }) => normalized(reference_code)).filter(Boolean));
+    if (references.size > 1) continue;
+    grouped.set(indexes[0], {
+      draft: mergeFlightDrafts(members),
+      sourceDraftIndexes: indexes,
+    });
+    indexes.slice(1).forEach((index) => consumed.add(index));
+  }
+
+  return drafts.flatMap((draft, index) => consumed.has(index)
+    ? []
+    : [grouped.get(index) ?? { draft, sourceDraftIndexes: [index] }]);
+}
+
 export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTicket[], uploadId?: string | null) {
   const updates = drafts.map((draft) => {
     const ticket = (draft.upload_id ?? uploadId) && matchScanTicket(draft, tickets);

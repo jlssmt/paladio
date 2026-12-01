@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/experimental-ct-react';
 import { TripWalletView } from '../../src/components/trip-workspace/wallet/TripWalletView';
 import type { TripTicket } from '../../src/hooks/useTripTickets';
-import { matchScanTicket, planScanUpdates } from '../../src/lib/wallet/scanTicketUpdate';
+import { groupScanDrafts, matchScanTicket, planScanUpdates } from '../../src/lib/wallet/scanTicketUpdate';
 
 const ticket = {
   id: 'alice',
@@ -101,10 +101,134 @@ test('flight holder matching is token-exact and order-independent, including gro
   ], [existing], 'group-upload').every(Boolean)).toBe(true);
 });
 
+test('only groups same traveler, flight, local day, route and compatible reference across uploads', () => {
+  const first = {
+    ...draft,
+    holder_name: 'MR ALICE JANE MORGAN',
+    reference_code: 'SYNTHETIC-PNR',
+    start_time: '2026-07-12T08:30:00',
+    start_tz: 'UTC',
+    upload_id: 'source-one',
+    metadata: { flight_number: 'LH 00123', origin_iata: 'LAX', destination_iata: 'FRA' },
+  };
+  const second = {
+    ...first,
+    upload_id: 'source-two',
+    holder_name: 'MORGAN/ALICE JANE MS',
+  };
+  const grouped = groupScanDrafts([first, second], []);
+  expect(grouped).toHaveLength(1);
+  expect(grouped[0].draft.upload_ids).toEqual(['source-one', 'source-two']);
+  expect(grouped[0].draft.holder_name).toBe(first.holder_name);
+  expect(grouped[0].sourceDraftIndexes).toEqual([0, 1]);
+  expect(groupScanDrafts([first, second], [], new Set([0]))).toHaveLength(2);
+
+  for (const other of [
+    { ...second, holder_name: 'ALICE MORGAN' },
+    { ...second, reference_code: 'OTHER-PNR' },
+    { ...second, metadata: { ...second.metadata, flight_number: 'LH124' } },
+    { ...second, metadata: { ...second.metadata, origin_iata: null } },
+    { ...second, metadata: { ...second.metadata, passenger_count: 2 } },
+  ]) {
+    expect(groupScanDrafts([first, other], [])).toHaveLength(2);
+  }
+});
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.__PALADIO_RUNTIME_CONFIG__ = { apiUrl: window.location.origin };
   });
+});
+
+test('previews two source files together as four flights and creates one ticket per leg', async ({ mount, page }) => {
+  const documentIds = new Map([
+    ['first-flight-document.pdf', 'first-upload'],
+    ['second-flight-document.pdf', 'second-upload'],
+  ]);
+  const createBodies: Array<Record<string, unknown>> = [];
+  const legs = Array.from({ length: 4 }, (_, index) => ({
+    ...draft,
+    title: `Flight leg ${index + 1}`,
+    holder_name: 'MR ALICE JANE MORGAN',
+    reference_code: 'SYNTHETIC-PNR',
+    start_time: `2026-07-${String(12 + index).padStart(2, '0')}T08:30:00`,
+    start_tz: 'UTC',
+    price: 50 + index,
+    currency: 'EUR',
+    barcode_value: index === 1 ? 'FIRST-CODE' : 'SAME-CODE',
+    barcode_format: 'aztec',
+    metadata: {
+      ...draft.metadata,
+      flight_number: `LH${123 + index}`,
+      origin_iata: 'LAX',
+      destination_iata: 'FRA',
+      gate: index === 0 ? 'A1' : `A${index + 1}`,
+    },
+  }));
+  await page.route('**/trips/grouped-scan/tickets**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/scan')) {
+      const filename = /filename="([^"]+)"/.exec(request.postData() ?? '')?.[1] ?? '';
+      const offset = filename.startsWith('second-') ? 'B' : 'A';
+      return route.fulfill({
+        json: {
+          upload_id: documentIds.get(filename),
+          drafts: legs.map((leg, index) => ({
+            ...leg,
+            barcode_value: index === 1 ? `${offset}-CODE` : 'SAME-CODE',
+            metadata: {
+              ...leg.metadata,
+              gate: index === 0 ? `${offset}1` : `A${index + 1}`,
+            },
+          })),
+        },
+      });
+    }
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      createBodies.push(body);
+      return route.fulfill({ json: {
+        ...body,
+        id: `created-${createBodies.length}`,
+        trip_id: 'grouped-scan',
+        status: 'confirmed',
+        source: 'scan',
+        created_at: ticket.updated_at,
+        updated_at: ticket.updated_at,
+        user_modified: false,
+        visibility: 'trip',
+        pinned: false,
+        drift: false,
+        attachments: [],
+      } });
+    }
+    return route.fulfill({ json: [] });
+  });
+
+  const wallet = await mount(<TripWalletView tripId="grouped-scan" />);
+  await wallet.locator('input[type=file]').first().setInputFiles([
+    file('first-flight-document.pdf'),
+    file('second-flight-document.pdf'),
+  ]);
+  const review = page.getByRole('dialog');
+  await expect(review.locator('input[type=checkbox]')).toHaveCount(4);
+  await expect(review.getByText('first-flight-document.pdf')).toHaveCount(4);
+  await expect(review.getByText('second-flight-document.pdf')).toHaveCount(4);
+  await expect(review.getByText('Conflicting scan details were left blank; review the attached source documents.')).toHaveCount(2);
+  expect(createBodies).toEqual([]);
+
+  await review.getByRole('button', { name: 'CONFIRM & ADD (4)' }).click();
+  await expect(review).toHaveCount(0);
+  expect(createBodies).toHaveLength(4);
+  expect(createBodies.map(({ upload_ids }) => upload_ids)).toEqual(
+    Array.from({ length: 4 }, () => ['first-upload', 'second-upload']),
+  );
+  expect(createBodies.map(({ price }) => price)).toEqual([50, 51, 52, 53]);
+  expect(createBodies.map(({ barcode_value }) => barcode_value)).toEqual([
+    'SAME-CODE', undefined, 'SAME-CODE', 'SAME-CODE',
+  ]);
+  expect((createBodies[0].metadata as Record<string, unknown>).gate).toBeUndefined();
 });
 
 test('normalized flight names match each existing segment without creating tickets', async ({ mount, page }) => {

@@ -4452,6 +4452,7 @@
     "scan_coach": "العربة",
     "scan_in_progress": "أكمل مراجعة المسح الحالية قبل إرفاق مستند آخر.",
     "duplicate_document": "تم تخطي هذا المستند لأنه مكرر.",
+    "scan_conflicting_fields_omitted": "تُركت تفاصيل المسح المتعارضة فارغة؛ راجع المستندات المصدر المرفقة.",
     "review_scanned_title": "مراجعة البطاقات الممسوحة ({count})",
     "room_label": "الغرفة",
     "room_number": "الغرفة {room}",

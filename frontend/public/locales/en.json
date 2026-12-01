@@ -4452,6 +4452,7 @@
     "scan_coach": "COACH",
     "scan_in_progress": "Finish the current scan review before attaching another document.",
     "duplicate_document": "Duplicate document skipped.",
+    "scan_conflicting_fields_omitted": "Conflicting scan details were left blank; review the attached source documents.",
     "review_scanned_title": "REVIEW SCANNED CREDENTIALS ({count})",
     "room_label": "ROOM",
     "room_number": "ROOM {room}",

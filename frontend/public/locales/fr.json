@@ -4452,6 +4452,7 @@
     "scan_coach": "VOITURE",
     "scan_in_progress": "Terminez la vérification en cours avant de joindre un autre document.",
     "duplicate_document": "Document en double ignoré.",
+    "scan_conflicting_fields_omitted": "Les informations scannées contradictoires ont été laissées vides ; vérifiez les documents joints.",
     "review_scanned_title": "VÉRIFIER LES TITRES ANALYSÉS ({count})",
     "room_label": "CHAMBRE",
     "room_number": "CHAMBRE {room}",
