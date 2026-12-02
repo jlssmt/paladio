@@ -24,16 +24,17 @@ export function LocationToggle() {
         alignItems: 'center',
         justifyContent: 'center',
         gap: '6px',
-        minWidth: '40px',
-        minHeight: '40px',
-        padding: '0 10px',
-        borderRadius: '9999px',
+        minWidth: '32px',
+        height: '32px',
+        padding: '0 8px',
+        borderRadius: 'var(--radius-sm)',
         border: `1px solid ${enabled ? '#2563EB' : 'var(--color-border)'}`,
         background: enabled ? '#2563EB' : 'var(--color-bg-main)',
         color: enabled ? '#FFFFFF' : 'var(--color-text-muted)',
-        fontFamily: 'inherit',
-        fontSize: '11px',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '0.75rem',
         fontWeight: 600,
+        boxShadow: 'var(--shadow-sm)',
         whiteSpace: 'nowrap',
         cursor: 'pointer',
         flexShrink: 0,
@@ -41,14 +42,14 @@ export function LocationToggle() {
       }}
     >
       <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-        <CrosshairIcon size={18} />
+        <CrosshairIcon size={14} />
         {enabled && (
           <span
             aria-hidden="true"
             style={{
               position: 'absolute',
-              width: '5px',
-              height: '5px',
+              width: '4px',
+              height: '4px',
               borderRadius: '50%',
               background: 'currentColor',
             }}

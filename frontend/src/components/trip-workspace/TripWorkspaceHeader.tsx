@@ -372,7 +372,7 @@ export function TripWorkspaceHeader({
               justifyContent: 'center',
               width: '32px',
               height: '32px',
-              borderRadius: '50%',
+              borderRadius: 'var(--radius-sm)',
               background: isOfflinePinned ? 'rgba(15, 76, 92, 0.12)' : 'var(--color-bg-main)',
               color: isOfflinePinned ? 'var(--color-accent-primary, #0F4C5C)' : 'var(--color-text-primary)',
               border: isOfflinePinned

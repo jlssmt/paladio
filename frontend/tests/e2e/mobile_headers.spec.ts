@@ -103,8 +103,9 @@ test.describe('Mobile headers at 360x740', () => {
 
     const toggleBox = await toggle.boundingBox();
     expect(toggleBox).not.toBeNull();
-    expect(toggleBox!.width).toBeLessThanOrEqual(48);
-    expect(toggleBox!.height).toBeGreaterThanOrEqual(36);
+    // Same 32px square as the neighbouring download and share buttons.
+    expect(Math.round(toggleBox!.width)).toBe(32);
+    expect(Math.round(toggleBox!.height)).toBe(32);
 
     await expect(header.getByRole('button', { name: /Share/i })).toBeVisible();
     await expect(header.getByRole('link', { name: /DASHBOARD|Control Center/i })).toBeVisible();
