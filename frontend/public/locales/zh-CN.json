@@ -4024,6 +4024,10 @@
     "turn_cancelled": "已取消本轮生成。",
     "undo": "撤销",
     "unnamed_place": "未命名地点",
+    "voice_input": "语音输入",
+    "voice_permission_denied": "麦克风访问被拒绝。请检查浏览器权限。",
+    "voice_start": "开始语音输入",
+    "voice_stop": "停止语音输入",
     "warning_default": "警告",
     "working_actions": "处理中 · 正在执行 {count} 项操作"
   },

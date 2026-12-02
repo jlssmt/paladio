@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Etapa cancelada.",
     "undo": "Desfazer",
     "unnamed_place": "Local Sem Nome",
+    "voice_input": "Entrada de voz",
+    "voice_permission_denied": "O acesso ao microfone foi negado. Verifica as permissões do navegador.",
+    "voice_start": "Iniciar entrada de voz",
+    "voice_stop": "Parar entrada de voz",
     "warning_default": "Aviso",
     "working_actions": "Trabalhando · {count} ação em andamento"
   },

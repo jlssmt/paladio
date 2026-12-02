@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Turn cancelled.",
     "undo": "Undo",
     "unnamed_place": "Unnamed Place",
+    "voice_input": "Voice input",
+    "voice_permission_denied": "Microphone access was denied. Check your browser permissions.",
+    "voice_start": "Start voice input",
+    "voice_stop": "Stop voice input",
     "warning_default": "Warning",
     "working_actions": "Working · {count} action in progress"
   },

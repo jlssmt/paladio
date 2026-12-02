@@ -860,6 +860,7 @@
 
 .composerTextarea {
   flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
@@ -913,8 +914,56 @@
   cursor: pointer;
 }
 
+.micBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid rgba(15, 76, 92, 0.2);
+  color: #0F4C5C;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+[data-theme="dark"] .micBtn {
+  background: transparent;
+  border-color: rgba(124, 196, 209, 0.25);
+  color: #7CC4D1;
+}
+
+.micBtn:hover:not(:disabled) {
+  background: rgba(15, 76, 92, 0.08);
+}
+
+[data-theme="dark"] .micBtn:hover:not(:disabled) {
+  background: rgba(124, 196, 209, 0.12);
+}
+
+.micBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.micBtnActive,
+.micBtnActive:hover:not(:disabled) {
+  background: #B3261E;
+  border-color: #B3261E;
+  color: #FFFFFF;
+  animation: micPulse 1.2s infinite ease-in-out;
+}
+
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(179, 38, 30, 0.45); }
+  50% { box-shadow: 0 0 0 5px rgba(179, 38, 30, 0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulseDot,
+  .micBtnActive,
   .toolRunning,
   .thinkingDots .dot,
   .thinkingText,

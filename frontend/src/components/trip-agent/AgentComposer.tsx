@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, KeyboardEvent } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useSpeechInput } from './useSpeechInput';
 import styles from './AgentDock.module.css';
 
 interface AgentComposerProps {
@@ -20,9 +21,16 @@ const QUICK_PROMPTS = [
 ];
 
 export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: AgentComposerProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { supported: speechSupported, listening: isListening, toggle: toggleListening, stop: stopListening } =
+    useSpeechInput(locale, text, setText);
+
+  const send = (message: string) => {
+    stopListening();
+    onSendMessage(message);
+  };
 
   // Auto-grow textarea
   useEffect(() => {
@@ -48,7 +56,7 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
       finalMessage = 'Undo the last change made to the itinerary.';
     }
 
-    onSendMessage(finalMessage);
+    send(finalMessage);
     setText('');
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -70,7 +78,7 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
             key={idx}
             type="button"
             className={styles.quickChip}
-            onClick={() => onSendMessage(qp.prompt)}
+            onClick={() => send(qp.prompt)}
             disabled={isWorking || disabled}
           >
             {t(qp.labelKey)}
@@ -83,12 +91,39 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
           ref={textareaRef}
           className={styles.composerTextarea}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            if (isListening) stopListening();
+            setText(e.target.value);
+          }}
           onKeyDown={handleKeyDown}
           placeholder={isWorking ? t('trip_agent.agent_working') : t('trip_agent.ask_placeholder')}
           rows={1}
           disabled={disabled}
         />
+
+        {speechSupported && (
+          <button
+            type="button"
+            className={`${styles.micBtn} ${isListening ? styles.micBtnActive : ''}`}
+            onClick={toggleListening}
+            disabled={disabled}
+            aria-pressed={isListening}
+            aria-label={isListening ? t('trip_agent.voice_stop') : t('trip_agent.voice_start')}
+            title={isListening ? t('trip_agent.voice_stop') : t('trip_agent.voice_start')}
+          >
+            {isListening ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            )}
+          </button>
+        )}
 
         {isWorking ? (
           <button

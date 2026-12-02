@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Turno cancelado.",
     "undo": "Deshacer",
     "unnamed_place": "Lugar Sin Nombre",
+    "voice_input": "Entrada de voz",
+    "voice_permission_denied": "Se denegó el acceso al micrófono. Revisa los permisos del navegador.",
+    "voice_start": "Iniciar entrada de voz",
+    "voice_stop": "Detener entrada de voz",
     "warning_default": "Aviso",
     "working_actions": "Trabajando · {count} acción en curso"
   },

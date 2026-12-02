@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Durchgang abgebrochen.",
     "undo": "Rückgängig",
     "unnamed_place": "Unbenannter Ort",
+    "voice_input": "Spracheingabe",
+    "voice_permission_denied": "Mikrofonzugriff wurde verweigert. Prüfe die Berechtigungen deines Browsers.",
+    "voice_start": "Spracheingabe starten",
+    "voice_stop": "Spracheingabe stoppen",
     "warning_default": "Warnung",
     "working_actions": "Arbeitet · {count} Aktion aktiv"
   },

@@ -4024,6 +4024,10 @@
     "turn_cancelled": "تم إلغاء الجولة.",
     "undo": "تراجع",
     "unnamed_place": "مكان بلا اسم",
+    "voice_input": "الإدخال الصوتي",
+    "voice_permission_denied": "تم رفض الوصول إلى الميكروفون. تحقق من أذونات المتصفح.",
+    "voice_start": "بدء الإدخال الصوتي",
+    "voice_stop": "إيقاف الإدخال الصوتي",
     "warning_default": "تحذير",
     "working_actions": "قيد العمل · {count} إجراء جارٍ تنفيذه"
   },

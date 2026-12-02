@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Tour annulé.",
     "undo": "Annuler",
     "unnamed_place": "Lieu Sans Nom",
+    "voice_input": "Saisie vocale",
+    "voice_permission_denied": "L'accès au microphone a été refusé. Vérifiez les autorisations du navigateur.",
+    "voice_start": "Démarrer la saisie vocale",
+    "voice_stop": "Arrêter la saisie vocale",
     "warning_default": "Avertissement",
     "working_actions": "En cours · {count} action en exécution"
   },

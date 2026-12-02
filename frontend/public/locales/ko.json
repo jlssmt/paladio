@@ -4024,6 +4024,10 @@
     "turn_cancelled": "요청이 취소되었습니다.",
     "undo": "실행 취소",
     "unnamed_place": "이름 없는 장소",
+    "voice_input": "음성 입력",
+    "voice_permission_denied": "마이크 접근이 거부되었습니다. 브라우저 권한을 확인하세요.",
+    "voice_start": "음성 입력 시작",
+    "voice_stop": "음성 입력 중지",
     "warning_default": "경고",
     "working_actions": "작업 중 · {count}개 작업 진행 중"
   },

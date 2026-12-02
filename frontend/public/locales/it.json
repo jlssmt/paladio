@@ -4024,6 +4024,10 @@
     "turn_cancelled": "Turno annullato.",
     "undo": "Annulla",
     "unnamed_place": "Luogo Senza Nome",
+    "voice_input": "Input vocale",
+    "voice_permission_denied": "Accesso al microfono negato. Controlla i permessi del browser.",
+    "voice_start": "Avvia input vocale",
+    "voice_stop": "Interrompi input vocale",
     "warning_default": "Avviso",
     "working_actions": "Elaborazione · {count} azione in corso"
   },

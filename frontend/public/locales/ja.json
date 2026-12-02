@@ -4024,6 +4024,10 @@
     "turn_cancelled": "処理をキャンセルしました。",
     "undo": "元に戻す",
     "unnamed_place": "名称未設定のスポット",
+    "voice_input": "音声入力",
+    "voice_permission_denied": "マイクへのアクセスが拒否されました。ブラウザの権限を確認してください。",
+    "voice_start": "音声入力を開始",
+    "voice_stop": "音声入力を停止",
     "warning_default": "警告",
     "working_actions": "実行中 · {count}件のアクションを処理しています"
   },
