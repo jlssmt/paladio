@@ -871,6 +871,7 @@
   color: #1A2B32;
   max-height: 120px;
   min-height: 22px;
+  overflow-y: hidden;
 }
 
 [data-theme="dark"] .composerTextarea {
@@ -918,12 +919,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border-radius: 6px;
   background: transparent;
-  border: 1px solid rgba(15, 76, 92, 0.2);
+  border: none;
   color: #0F4C5C;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -931,7 +932,6 @@
 
 [data-theme="dark"] .micBtn {
   background: transparent;
-  border-color: rgba(124, 196, 209, 0.25);
   color: #7CC4D1;
 }
 
@@ -951,7 +951,6 @@
 .micBtnActive,
 .micBtnActive:hover:not(:disabled) {
   background: #B3261E;
-  border-color: #B3261E;
   color: #FFFFFF;
   animation: micPulse 1.2s infinite ease-in-out;
 }

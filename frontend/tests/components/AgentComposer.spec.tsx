@@ -155,7 +155,7 @@ test.describe('AgentComposer voice input', () => {
     expect(notice.title).toBe('Voice input');
   });
 
-  test('fits the composer at 360px with a 40px touch target', async ({ mount, page }) => {
+  test('fits the composer at 360px with matching mic and send buttons', async ({ mount, page }) => {
     await installSpeechMock(page);
     const component = await mount(
       <div style={{ width: 360 }}>
@@ -163,14 +163,75 @@ test.describe('AgentComposer voice input', () => {
       </div>
     );
 
-    const micBox = await component.getByRole('button', { name: 'Start voice input' }).boundingBox();
-    const sendBox = await component.getByTitle('Send Message (Enter)').boundingBox();
+    const mic = component.getByRole('button', { name: 'Start voice input' });
+    const send = component.getByTitle('Send Message (Enter)');
+    const micBox = await mic.boundingBox();
+    const sendBox = await send.boundingBox();
     expect(micBox).not.toBeNull();
     expect(sendBox).not.toBeNull();
-    expect(micBox!.width).toBeGreaterThanOrEqual(40);
-    expect(micBox!.height).toBeGreaterThanOrEqual(40);
+    // The mic matches the send button: same 32px square, radius, border and icon size.
+    expect(Math.round(micBox!.width)).toBe(Math.round(sendBox!.width));
+    expect(Math.round(micBox!.height)).toBe(Math.round(sendBox!.height));
+    expect(Math.round(micBox!.width)).toBe(32);
+    expect(Math.round(micBox!.height)).toBe(32);
+    const micStyle = await mic.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { borderRadius: style.borderRadius, borderWidth: style.borderTopWidth };
+    });
+    const sendStyle = await send.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { borderRadius: style.borderRadius, borderWidth: style.borderTopWidth };
+    });
+    expect(micStyle).toEqual(sendStyle);
+    expect(await mic.locator('svg').getAttribute('width')).toBe(
+      await send.locator('svg').getAttribute('width')
+    );
     expect(micBox!.x + micBox!.width).toBeLessThanOrEqual(360);
     expect(sendBox!.x + sendBox!.width).toBeLessThanOrEqual(360);
     expect(await component.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
+  });
+});
+
+test.describe('AgentComposer textarea', () => {
+  test('hides the scrollbar until the content exceeds the max height', async ({ mount, page }) => {
+    await installSpeechMock(page);
+    const component = await mount(
+      <div style={{ width: 360 }}>
+        <AgentComposer onSendMessage={() => {}} onCancel={() => {}} isWorking={false} />
+      </div>
+    );
+    const textarea = component.getByRole('textbox');
+
+    const readMetrics = () =>
+      textarea.evaluate((el: HTMLTextAreaElement) => {
+        el.scrollTop = el.scrollHeight;
+        const maxScrollTop = el.scrollTop;
+        el.scrollTop = 0;
+        return {
+          clientHeight: el.clientHeight,
+          scrollHeight: el.scrollHeight,
+          height: el.offsetHeight,
+          overflowY: getComputedStyle(el).overflowY,
+          maxScrollTop,
+        };
+      });
+
+    await expect.poll(async () => (await readMetrics()).overflowY).toBe('hidden');
+    let metrics = await readMetrics();
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+    expect(metrics.maxScrollTop).toBe(0);
+
+    await textarea.fill('Hello');
+    await expect.poll(async () => (await readMetrics()).overflowY).toBe('hidden');
+    metrics = await readMetrics();
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+    expect(metrics.maxScrollTop).toBe(0);
+
+    await textarea.fill(Array.from({ length: 10 }, (_, index) => `line ${index + 1}`).join('\n'));
+    await expect.poll(async () => (await readMetrics()).height).toBe(120);
+    metrics = await readMetrics();
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.maxScrollTop).toBeGreaterThan(0);
+    expect(metrics.overflowY).toBe('auto');
   });
 });

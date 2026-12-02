@@ -12,6 +12,8 @@ interface AgentComposerProps {
   disabled?: boolean;
 }
 
+const MAX_COMPOSER_HEIGHT = 120;
+
 const QUICK_PROMPTS = [
   { labelKey: 'trip_agent.quick_optimize_day', prompt: 'Optimize the current day route for minimum walking time and open hours.' },
   { labelKey: 'trip_agent.quick_fit_budget', prompt: 'Review our stops and recommend cheaper alternatives to fit our budget.' },
@@ -32,11 +34,14 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
     onSendMessage(message);
   };
 
-  // Auto-grow textarea
+  // Auto-grow textarea, scrolling only once the content exceeds the max height
   useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+    const textarea = textareaRef.current;
+    if (textarea) {
+      textarea.style.height = 'auto';
+      const contentHeight = textarea.scrollHeight;
+      textarea.style.height = `${Math.min(contentHeight, MAX_COMPOSER_HEIGHT)}px`;
+      textarea.style.overflowY = contentHeight > MAX_COMPOSER_HEIGHT ? 'auto' : 'hidden';
     }
   }, [text]);
 
