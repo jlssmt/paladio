@@ -2,17 +2,25 @@
 
 import React, { useState, useRef, useEffect, KeyboardEvent } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { notify } from '@/utils/notify';
 import { useSpeechInput } from './useSpeechInput';
 import styles from './AgentDock.module.css';
 
 interface AgentComposerProps {
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string, attachmentIds?: string[]) => void;
   onCancel: () => void;
   isWorking: boolean;
   disabled?: boolean;
+  uploadAttachment?: (file: File) => Promise<string>;
 }
 
-const MAX_COMPOSER_HEIGHT = 120;
+interface PendingAttachment {
+  id: string;
+  file: File;
+  previewUrl: string;
+  uploadId?: string;
+  error?: string;
+}
 
 const QUICK_PROMPTS = [
   { labelKey: 'trip_agent.quick_optimize_day', prompt: 'Optimize the current day route for minimum walking time and open hours.' },
@@ -22,16 +30,33 @@ const QUICK_PROMPTS = [
   { labelKey: 'trip_agent.quick_add_dinner', prompt: 'Find an authentic local dinner spot near our last stop and add it to our schedule.' },
 ];
 
-export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: AgentComposerProps) {
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_COMPOSER_HEIGHT = 120;
+
+export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, uploadAttachment }: AgentComposerProps) {
   const { t, locale } = useTranslation();
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachmentsRef = useRef(attachments);
   const { supported: speechSupported, listening: isListening, toggle: toggleListening, stop: stopListening } =
     useSpeechInput(locale, text, setText);
 
-  const send = (message: string) => {
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
+
+  useEffect(() => {
+    return () => {
+      attachmentsRef.current.forEach((attachment) => URL.revokeObjectURL(attachment.previewUrl));
+    };
+  }, []);
+
+  const send = (message: string, attachmentIds?: string[]) => {
     stopListening();
-    onSendMessage(message);
+    onSendMessage(message, attachmentIds);
   };
 
   // Auto-grow textarea, scrolling only once the content exceeds the max height
@@ -45,24 +70,104 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
     }
   }, [text]);
 
-  const handleSend = () => {
-    const trimmed = text.trim();
-    if (!trimmed || isWorking || disabled) return;
+  const isUploading = attachments.some((attachment) => !attachment.uploadId && !attachment.error);
+  const readyIds = attachments
+    .filter((attachment) => attachment.uploadId)
+    .map((attachment) => attachment.uploadId as string);
+  const canSend =
+    !isWorking &&
+    !disabled &&
+    !isUploading &&
+    attachments.every((attachment) => attachment.uploadId) &&
+    (text.trim().length > 0 || readyIds.length > 0);
 
-    // Handle slash commands
-    let finalMessage = trimmed;
-    if (trimmed === '/optimize') {
-      finalMessage = 'Optimize the route for the currently selected day.';
-    } else if (trimmed === '/budget') {
-      finalMessage = 'Analyze our budget and recommend stops to reduce overall cost.';
-    } else if (trimmed === '/issues') {
-      finalMessage = 'Validate the itinerary and report any timing or scheduling conflicts.';
-    } else if (trimmed === '/undo') {
-      finalMessage = 'Undo the last change made to the itinerary.';
+  const handleFiles = async (fileList: FileList | null) => {
+    if (!fileList || !uploadAttachment) return;
+
+    const files = Array.from(fileList);
+    const room = MAX_ATTACHMENTS - attachments.length;
+    if (room <= 0) {
+      notify.info(t('trip_agent.attach_photo'), t('trip_agent.attachments_limit', { count: MAX_ATTACHMENTS }));
+      return;
     }
 
-    send(finalMessage);
+    const accepted: File[] = [];
+    for (const file of files.slice(0, room)) {
+      if (!file.type.startsWith('image/')) {
+        notify.warning(t('trip_agent.attach_photo'), t('trip_agent.attachment_unsupported'));
+        continue;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        notify.warning(t('trip_agent.attach_photo'), t('trip_agent.attachment_too_large'));
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (files.length > room) {
+      notify.info(t('trip_agent.attach_photo'), t('trip_agent.attachments_limit', { count: MAX_ATTACHMENTS }));
+    }
+    if (accepted.length === 0) return;
+
+    const pending = accepted.map((file, index) => ({
+      id: `att_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 7)}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setAttachments((prev) => [...prev, ...pending]);
+
+    await Promise.all(
+      pending.map(async (attachment) => {
+        try {
+          const uploadId = await uploadAttachment(attachment.file);
+          setAttachments((prev) =>
+            prev.map((item) => (item.id === attachment.id ? { ...item, uploadId } : item))
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : t('trip_agent.attachment_upload_failed');
+          setAttachments((prev) =>
+            prev.map((item) => (item.id === attachment.id ? { ...item, error: message } : item))
+          );
+          notify.error(t('trip_agent.attachment_upload_failed'), message);
+        }
+      })
+    );
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => {
+      const attachment = prev.find((item) => item.id === id);
+      if (attachment) URL.revokeObjectURL(attachment.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const clearAttachments = () => {
+    attachments.forEach((attachment) => URL.revokeObjectURL(attachment.previewUrl));
+    setAttachments([]);
+  };
+
+  const handleSend = () => {
+    if (!canSend) return;
+
+    const trimmed = text.trim();
+
+    // Handle slash commands only for plain text messages.
+    let finalMessage = trimmed;
+    if (attachments.length === 0) {
+      if (trimmed === '/optimize') {
+        finalMessage = 'Optimize the route for the currently selected day.';
+      } else if (trimmed === '/budget') {
+        finalMessage = 'Analyze our budget and recommend stops to reduce overall cost.';
+      } else if (trimmed === '/issues') {
+        finalMessage = 'Validate the itinerary and report any timing or scheduling conflicts.';
+      } else if (trimmed === '/undo') {
+        finalMessage = 'Undo the last change made to the itinerary.';
+      }
+    }
+
+    send(finalMessage, readyIds.length > 0 ? readyIds : undefined);
     setText('');
+    clearAttachments();
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -91,6 +196,49 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
         ))}
       </div>
 
+      {attachments.length > 0 && (
+        <div className={styles.attachmentRow}>
+          {attachments.map((attachment) => (
+            <div
+              key={attachment.id}
+              className={styles.attachmentChip}
+              data-state={attachment.error ? 'error' : attachment.uploadId ? 'ready' : 'uploading'}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                className={styles.attachmentThumb}
+                src={attachment.previewUrl}
+                alt={attachment.file.name}
+              />
+              {!attachment.uploadId && !attachment.error && (
+                <span
+                  className={styles.attachmentSpinner}
+                  role="status"
+                  aria-label={t('trip_agent.attachment_uploading')}
+                />
+              )}
+              {attachment.error && (
+                <span className={styles.attachmentError} title={attachment.error}>
+                  !
+                </span>
+              )}
+              <button
+                type="button"
+                className={styles.attachmentRemove}
+                onClick={() => removeAttachment(attachment.id)}
+                aria-label={t('trip_agent.attachment_remove', { name: attachment.file.name })}
+                title={t('trip_agent.attachment_remove', { name: attachment.file.name })}
+              >
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+                  <line x1="5" y1="5" x2="19" y2="19" />
+                  <line x1="19" y1="5" x2="5" y2="19" />
+                </svg>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className={styles.composerInputWrap}>
         <textarea
           ref={textareaRef}
@@ -105,6 +253,39 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
           rows={1}
           disabled={disabled}
         />
+
+        {uploadAttachment && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              disabled={disabled || isWorking}
+              onChange={(e) => {
+                void handleFiles(e.target.files);
+                e.target.value = '';
+              }}
+              style={{ display: 'none' }}
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              className={styles.micBtn}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={disabled || isWorking}
+              aria-label={t('trip_agent.attach_photo')}
+              title={t('trip_agent.attach_photo')}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="8.5" cy="10.5" r="1.5" />
+                <path d="M21 15l-5-5L5 21" />
+              </svg>
+            </button>
+          </>
+        )}
 
         {speechSupported && (
           <button
@@ -146,7 +327,7 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled }: 
             type="button"
             className={styles.sendBtn}
             onClick={handleSend}
-            disabled={!text.trim() || disabled}
+            disabled={!canSend}
             title={t('trip_agent.send_message')}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">

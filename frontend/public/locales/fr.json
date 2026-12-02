@@ -4029,7 +4029,15 @@
     "voice_start": "Démarrer la saisie vocale",
     "voice_stop": "Arrêter la saisie vocale",
     "warning_default": "Avertissement",
-    "working_actions": "En cours · {count} action en exécution"
+    "working_actions": "En cours · {count} action en exécution",
+    "attach_photo": "Joindre la photo du reçu",
+    "attachments_limit": "Vous pouvez joindre jusqu’à {count} photos.",
+    "attachment_too_large": "Chaque photo doit faire 10 Mo maximum.",
+    "attachment_unsupported": "Choisissez un fichier image.",
+    "attachment_upload_failed": "Impossible de téléverser la photo.",
+    "attachment_remove": "Retirer {name}",
+    "attachment_uploading": "Téléversement de la photo",
+    "photo_only_message": "Photo du reçu"
   },
   "trip_config": {
     "activity_history_btn": "HISTORIQUE D'ACTIVITÉ",

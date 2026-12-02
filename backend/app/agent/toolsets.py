@@ -137,6 +137,8 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "settlement",
         "money",
         "convert",
+        "receipt",
+        "invoice",
         "ausgabe",
         "ausgaben",
         "kosten",

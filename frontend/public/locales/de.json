@@ -4029,7 +4029,15 @@
     "voice_start": "Spracheingabe starten",
     "voice_stop": "Spracheingabe stoppen",
     "warning_default": "Warnung",
-    "working_actions": "Arbeitet · {count} Aktion aktiv"
+    "working_actions": "Arbeitet · {count} Aktion aktiv",
+    "attach_photo": "Belegfoto anhängen",
+    "attachments_limit": "Du kannst bis zu {count} Fotos anhängen.",
+    "attachment_too_large": "Jedes Foto darf höchstens 10 MB groß sein.",
+    "attachment_unsupported": "Wähle eine Bilddatei.",
+    "attachment_upload_failed": "Das Foto konnte nicht hochgeladen werden.",
+    "attachment_remove": "{name} entfernen",
+    "attachment_uploading": "Foto wird hochgeladen",
+    "photo_only_message": "Belegfoto"
   },
   "trip_config": {
     "activity_history_btn": "AKTIVITÄTSVERLAUF",

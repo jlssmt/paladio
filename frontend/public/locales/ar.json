@@ -4029,7 +4029,15 @@
     "voice_start": "بدء الإدخال الصوتي",
     "voice_stop": "إيقاف الإدخال الصوتي",
     "warning_default": "تحذير",
-    "working_actions": "قيد العمل · {count} إجراء جارٍ تنفيذه"
+    "working_actions": "قيد العمل · {count} إجراء جارٍ تنفيذه",
+    "attach_photo": "إرفاق صورة الإيصال",
+    "attachments_limit": "يمكنك إرفاق حتى {count} صور.",
+    "attachment_too_large": "يجب ألا يتجاوز حجم كل صورة 10 ميغابايت.",
+    "attachment_unsupported": "اختر ملف صورة.",
+    "attachment_upload_failed": "تعذر رفع الصورة.",
+    "attachment_remove": "إزالة {name}",
+    "attachment_uploading": "جارٍ رفع الصورة",
+    "photo_only_message": "صورة الإيصال"
   },
   "trip_config": {
     "activity_history_btn": "سجل النشاط",

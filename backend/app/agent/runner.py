@@ -20,6 +20,12 @@ from app.services.llm_service import LLMService
 from app.services.hardware_service import HardwareService
 
 from app.agent.events import AgentServerEvent
+from app.agent.attachments import (
+    AttachmentError,
+    build_receipt_context,
+    build_receipt_history,
+    scan_receipt_uploads,
+)
 from app.agent.prompts import build_system_prompt, build_trip_digest
 from app.agent.session import (
     acquire_turn_lock,
@@ -273,6 +279,7 @@ class TripAgentRunner:
         user_message: str,
         ui_context: Optional[dict[str, Any]] = None,
         cancel_event: Optional[asyncio.Event] = None,
+        attachment_ids: Optional[list[str]] = None,
     ) -> AsyncGenerator[AgentServerEvent, None]:
         turn_id = f"turn_{uuid.uuid4().hex[:8]}"
 
@@ -323,6 +330,31 @@ class TripAgentRunner:
                 _sum_expenses_in_currency, expenses, expenses_currency
             )
 
+            # Receipt photos are OCR'd once and their temp files deleted before
+            # the model sees the turn.
+            try:
+                receipts = await scan_receipt_uploads(
+                    trip_id=trip_id,
+                    user_id=user.id,
+                    upload_ids=attachment_ids or [],
+                    fallback_currency=expenses_currency or "EUR",
+                )
+            except AttachmentError as exc:
+                yield AgentServerEvent(
+                    event="error",
+                    turn_id=turn_id,
+                    message=str(exc),
+                    code="ATTACHMENT_FAILED",
+                )
+                return
+            receipt_domains = {"expenses"} if receipts else set()
+            receipt_context = build_receipt_context(receipts, user_message)
+            history_user_message = (
+                build_receipt_history(receipts, user_message)
+                if receipts
+                else user_message
+            )
+
             # 2. Build system prompt and trip digest
             requester_result = await session.execute(
                 select(TripParticipantModel)
@@ -347,7 +379,11 @@ class TripAgentRunner:
             # 3. Dynamic domain selection: keywords now, domains used last turn next
             history = await get_session_history(trip_id, user.id)
             previous_domains = _carryover_domains(history)
-            detected_domains = detect_domain_toolsets(user_message) | previous_domains
+            detected_domains = (
+                detect_domain_toolsets(user_message)
+                | previous_domains
+                | receipt_domains
+            )
             allowed_tool_names = get_allowed_tool_names(detected_domains)
 
             # 4. Build instrumented MCP toolset
@@ -376,7 +412,8 @@ class TripAgentRunner:
                 history_prompt = "\n".join(prev_lines)
 
             composed_prompt = (
-                f"{digest}\n\n{history_prompt}User message:\n{user_message}"
+                f"{digest}\n\n{history_prompt}{receipt_context}"
+                f"User message:\n{user_message or '(photo only)'}"
             )
 
             # 6. Instantiate agent with dynamic hardware-safe settings
@@ -481,9 +518,11 @@ class TripAgentRunner:
             final_text = await worker_task
 
             # Save to Redis session thread
-            await append_session_message(trip_id, user.id, "user", user_message)
-            active_domains = toolset.loaded_toolsets | get_domains_for_tools(
-                tools_called
+            await append_session_message(trip_id, user.id, "user", history_user_message)
+            active_domains = (
+                toolset.loaded_toolsets
+                | get_domains_for_tools(tools_called)
+                | receipt_domains
             )
             await append_session_message(
                 trip_id,

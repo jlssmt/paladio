@@ -84,6 +84,7 @@ class AgentClientMessage(BaseModel):
 
     type: ClientMessageType
     message: Optional[str] = None
+    attachment_ids: Optional[list[str]] = None
     proposal_id: Optional[str] = None
     ui_context: Optional[dict[str, Any]] = None
     undo_token: Optional[str] = None

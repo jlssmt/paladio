@@ -136,6 +136,32 @@ async def get_temp_upload(
     return None
 
 
+async def delete_temp_upload(
+    upload_id: str, trip_id: str, uploader_id: str | None
+) -> bool:
+    """Deletes a staged upload after verifying it belongs to this trip and user."""
+    try:
+        temp_dir = _safe_join(TEMP_STORAGE_DIR, upload_id)
+    except ValueError:
+        return False
+
+    if not temp_dir.exists() or not temp_dir.is_dir():
+        return False
+
+    meta_json_path = _safe_join(temp_dir, "meta.json")
+    try:
+        meta = json.loads(meta_json_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(meta, dict) or (
+        meta.get("trip_id") != trip_id or meta.get("uploader_id") != uploader_id
+    ):
+        return False
+
+    shutil.rmtree(temp_dir, ignore_errors=True)
+    return True
+
+
 async def promote_temp_upload(
     upload_id: str,
     trip_id: str,
@@ -170,9 +196,7 @@ async def promote_temp_uploads(
         for upload in uploads:
             assert upload is not None
             attachments.append(
-                await save_ticket_attachment(
-                    ticket_id, *upload, session, commit=False
-                )
+                await save_ticket_attachment(ticket_id, *upload, session, commit=False)
             )
         await session.commit()
         return attachments

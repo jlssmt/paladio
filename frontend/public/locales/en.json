@@ -4029,7 +4029,15 @@
     "voice_start": "Start voice input",
     "voice_stop": "Stop voice input",
     "warning_default": "Warning",
-    "working_actions": "Working · {count} action in progress"
+    "working_actions": "Working · {count} action in progress",
+    "attach_photo": "Attach receipt photo",
+    "attachments_limit": "You can attach up to {count} photos.",
+    "attachment_too_large": "Each photo must be 10 MB or smaller.",
+    "attachment_unsupported": "Choose an image file.",
+    "attachment_upload_failed": "Could not upload the photo.",
+    "attachment_remove": "Remove {name}",
+    "attachment_uploading": "Uploading photo",
+    "photo_only_message": "Receipt photo"
   },
   "trip_config": {
     "activity_history_btn": "ACTIVITY HISTORY",

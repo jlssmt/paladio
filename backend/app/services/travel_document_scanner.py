@@ -2374,7 +2374,7 @@ async def scan_travel_document(
     return drafts, text_str[:400]
 
 
-def _extract_receipt_text(content: bytes, filename: str) -> str:
+def extract_receipt_text(content: bytes, filename: str) -> str:
     """Extracts text from an uploaded receipt image, PDF, or text/EML document."""
     if len(content) > MAX_FILE_SIZE:
         raise ValueError("File exceeds maximum size limit of 10 MB.")
@@ -2503,6 +2503,7 @@ def _classify_receipt_category(text_lower: str) -> str:
                 "uber",
                 "lyft",
                 "bolt",
+                "grab",
                 "metro",
                 "subway",
                 "train",
@@ -2613,13 +2614,21 @@ def _classify_receipt_category(text_lower: str) -> str:
 
 
 def scan_expense_receipt(
-    content: bytes, filename: str, fallback_currency: str = "EUR"
+    content: bytes,
+    filename: str,
+    fallback_currency: str = "EUR",
+    *,
+    raw_text: str | None = None,
 ) -> dict[str, Any]:
     """
     Deterministically extracts expense fields (description, amount, currency,
     category, expense_date) from an uploaded receipt image, PDF, or text file.
+
+    Pass raw_text when the caller already extracted the OCR text to avoid a
+    second Tesseract run.
     """
-    raw_text = _extract_receipt_text(content, filename)
+    if raw_text is None:
+        raw_text = extract_receipt_text(content, filename)
     warnings: list[str] = []
 
     if not raw_text or len(raw_text.strip()) < 3:

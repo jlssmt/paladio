@@ -4029,7 +4029,15 @@
     "voice_start": "开始语音输入",
     "voice_stop": "停止语音输入",
     "warning_default": "警告",
-    "working_actions": "处理中 · 正在执行 {count} 项操作"
+    "working_actions": "处理中 · 正在执行 {count} 项操作",
+    "attach_photo": "添加收据照片",
+    "attachments_limit": "最多可添加 {count} 张照片。",
+    "attachment_too_large": "每张照片不得超过 10 MB。",
+    "attachment_unsupported": "请选择图片文件。",
+    "attachment_upload_failed": "照片上传失败。",
+    "attachment_remove": "移除 {name}",
+    "attachment_uploading": "正在上传照片",
+    "photo_only_message": "收据照片"
   },
   "trip_config": {
     "activity_history_btn": "变更历史记录",

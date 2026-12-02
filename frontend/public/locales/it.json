@@ -4029,7 +4029,15 @@
     "voice_start": "Avvia input vocale",
     "voice_stop": "Interrompi input vocale",
     "warning_default": "Avviso",
-    "working_actions": "Elaborazione · {count} azione in corso"
+    "working_actions": "Elaborazione · {count} azione in corso",
+    "attach_photo": "Allega foto dello scontrino",
+    "attachments_limit": "Puoi allegare fino a {count} foto.",
+    "attachment_too_large": "Ogni foto deve essere di 10 MB o meno.",
+    "attachment_unsupported": "Scegli un file immagine.",
+    "attachment_upload_failed": "Impossibile caricare la foto.",
+    "attachment_remove": "Rimuovi {name}",
+    "attachment_uploading": "Caricamento foto",
+    "photo_only_message": "Foto dello scontrino"
   },
   "trip_config": {
     "activity_history_btn": "CRONOLOGIA ATTIVITÀ",

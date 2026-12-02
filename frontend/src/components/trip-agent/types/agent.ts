@@ -57,6 +57,7 @@ export interface AgentServerEvent {
 export interface AgentClientMessage {
   type: ClientMessageType;
   message?: string;
+  attachment_ids?: string[];
   proposal_id?: string;
   ui_context?: WorkspaceContextData;
   undo_token?: string;

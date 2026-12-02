@@ -4029,7 +4029,15 @@
     "voice_start": "Iniciar entrada de voz",
     "voice_stop": "Detener entrada de voz",
     "warning_default": "Aviso",
-    "working_actions": "Trabajando · {count} acción en curso"
+    "working_actions": "Trabajando · {count} acción en curso",
+    "attach_photo": "Adjuntar foto del recibo",
+    "attachments_limit": "Puedes adjuntar hasta {count} fotos.",
+    "attachment_too_large": "Cada foto debe pesar 10 MB o menos.",
+    "attachment_unsupported": "Elige un archivo de imagen.",
+    "attachment_upload_failed": "No se pudo subir la foto.",
+    "attachment_remove": "Quitar {name}",
+    "attachment_uploading": "Subiendo foto",
+    "photo_only_message": "Foto del recibo"
   },
   "trip_config": {
     "activity_history_btn": "HISTORIAL DE ACTIVIDAD",

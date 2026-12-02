@@ -78,6 +78,7 @@ export function AgentDock({ tripId, uiContext, onTripUpdated }: AgentDockProps) 
     isConnected,
     lastChange,
     sendMessage,
+    uploadAttachment,
     approveProposal,
     rejectProposal,
     cancelTurn,
@@ -243,6 +244,7 @@ export function AgentDock({ tripId, uiContext, onTripUpdated }: AgentDockProps) 
           {/* Composer */}
           <AgentComposer
             onSendMessage={sendMessage}
+            uploadAttachment={uploadAttachment}
             onCancel={cancelTurn}
             isWorking={isWorking}
             disabled={!isConnected}
