@@ -7,7 +7,7 @@ import { OptimizationResult, DayOutput, ScheduledPoi } from '../types/domain';
 import { apiFetch } from '../utils/api';
 import { notify } from '../utils/notify';
 import { getScheduledPoiTimes } from '../utils/date';
-import { getHotelStayLabels, getHotelStopTime } from '../utils/hotelTimeline';
+import { getHotelDisplayPath, getHotelStayLabels, getHotelStopTime } from '../utils/hotelTimeline';
 import { PoiCategoryBadge } from './PoiCategoryBadge';
 import { TransitLegView, TransitRecommendationCard } from './TransitLegView';
 import { Spinner, LightningIcon, InfoIcon } from './icons';
@@ -380,6 +380,7 @@ export function TripTimeline({
       )}
       {displayedDays.map((dayObj: DayOutput, dayIdx: number) => {
         const path = dayObj.itinerary?.path || [];
+        const displayPath = getHotelDisplayPath(path);
         const transitRec = dayObj.itinerary?.transit_recommendation;
 
         return (
@@ -507,13 +508,13 @@ export function TripTimeline({
             })()}
 
             {/* Waypoints & Inter-POI Transit Steps */}
-            {path.map((scheduledPoi: ScheduledPoi, pIdx: number) => {
+            {displayPath.map((scheduledPoi: ScheduledPoi, pIdx: number) => {
               const name = scheduledPoi.poi?.name || t('transit.unknown_waypoint');
               const hotelStopTime = getHotelStopTime(path, pIdx, getScheduledPoiTimes(scheduledPoi), t);
               const time = hotelStopTime ?? (scheduledPoi.scheduled_start || scheduledPoi.arrival_time || '--:--');
               const duration = hotelStopTime === undefined && scheduledPoi.poi?.duration_mins ? `${scheduledPoi.poi.duration_mins}m` : '';
               const category = scheduledPoi.poi?.category;
-              const isLast = pIdx === path.length - 1;
+              const isLast = pIdx === displayPath.length - 1;
               const transitFromPrev = scheduledPoi.transit_from_previous;
               const prevName = pIdx > 0 ? path[pIdx - 1].poi?.name || t('transit.previous_stop') : undefined;
 

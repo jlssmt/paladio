@@ -13,7 +13,7 @@ import type { DisplayExpenseItem } from '@/components/trip-workspace/costs/Expen
 
 import { MinimalistPoiCard } from '@/components/trip-workspace/MinimalistPoiCard';
 import { getScheduledPoiTimes } from '@/utils/date';
-import { getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
+import { getHotelDisplayPath, getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
 import type { RouteItineraryData, TripPhotoItem } from '@/types/domain';
 
 export type PastTripTabId = 'about' | 'itinerary' | 'costs' | 'photos';
@@ -428,6 +428,7 @@ export function PastTripTabs({
             filteredDays.map((day, idx) => {
               const dayNum = day.day ?? selectedDay ?? idx + 1;
               const path = day.itinerary?.path || [];
+              const displayPath = getHotelDisplayPath(path);
 
               return (
                 <div
@@ -454,9 +455,9 @@ export function PastTripTabs({
                       {t('trips.day_label', { number: dayNum })} {day.theme ? `— ${day.theme}` : ''}
                     </span>
                     <span className="font-mono text-muted" style={{ fontSize: '0.72rem' }}>
-                      {path.length === 1
-                        ? t('vault.stop_singular', { count: path.length })
-                        : t('vault.stop_plural', { count: path.length })}
+                      {displayPath.length === 1
+                        ? t('vault.stop_singular', { count: displayPath.length })
+                        : t('vault.stop_plural', { count: displayPath.length })}
                     </span>
                   </div>
 
@@ -465,7 +466,7 @@ export function PastTripTabs({
                   ))}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                    {path.map((step, sIdx) => {
+                    {displayPath.map((step, sIdx) => {
                       const p = step.poi;
                       const times = getScheduledPoiTimes(step);
                       const stopNum = String(sIdx + 1).padStart(2, '0');

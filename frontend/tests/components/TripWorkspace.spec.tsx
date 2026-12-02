@@ -4,7 +4,7 @@ import { TripSpeedDial } from '../../src/components/trip-workspace/TripSpeedDial
 import { TripUnifiedSidebar } from '../../src/components/trip-workspace/TripUnifiedSidebar';
 import { DayOutput, OptimizationResult, ScheduledPoi } from '../../src/types/domain';
 import type { TripTicket } from '../../src/hooks/useTripTickets';
-import { getHotelStayLabels } from '../../src/utils/hotelTimeline';
+import { getHotelStayLabels, isSyntheticHotelAnchorPath } from '../../src/utils/hotelTimeline';
 
 function scheduledStop(id: string, category: string, start: string, end = start): ScheduledPoi {
   return {
@@ -54,6 +54,48 @@ test('Plan keeps hotel departure and return separate from the configured stay da
   await expect(component.getByText('07:00 - 07:00', { exact: true })).toHaveCount(0);
   await expect(component.getByText('Check-in: 15:30', { exact: true })).toBeVisible();
   await expect(component.getByText('Check-out: 10:45', { exact: true })).toHaveCount(0);
+});
+
+test('Plan collapses generated hotel anchors into one hotel without departure or return times', async ({ mount }) => {
+  const hotelStop = (start: string, id = 'hotel-base', name = 'Grand Hotel'): ScheduledPoi => ({
+    poi: {
+      id,
+      name,
+      category: 'hotel',
+      city: 'Paris',
+      duration_mins: 0,
+      cost_eur: 0,
+      location: { latitude: 48.85, longitude: 2.35 },
+    },
+    scheduled_start: start,
+    scheduled_end: start,
+  });
+  const days: DayOutput[] = [{
+    day: 1,
+    itinerary: { path: [hotelStop('09:00'), hotelStop('09:01')] },
+  }];
+
+  const component = await mount(
+    <TripUnifiedSidebar
+      isOpen
+      onToggle={() => {}}
+      tripStartDate="2028-02-01"
+      days={days}
+      selectedDay={1}
+      onSelectDay={() => {}}
+    />
+  );
+
+  await expect(component.getByTestId('poi-stop-card-hotel-base')).toHaveCount(1);
+  await expect(component.getByText('Grand Hotel', { exact: true })).toHaveCount(1);
+  await expect(component.getByText('Leave 09:00', { exact: true })).toHaveCount(0);
+  await expect(component.getByText('Back 09:01', { exact: true })).toHaveCount(0);
+  await expect(component.getByText('09:00 - 09:01', { exact: true })).toHaveCount(0);
+  expect(isSyntheticHotelAnchorPath([hotelStop('09:00'), hotelStop('21:00')])).toBe(true);
+  expect(isSyntheticHotelAnchorPath([hotelStop('09:00', 'old-start'), hotelStop('09:01', 'old-end')])).toBe(true);
+  expect(isSyntheticHotelAnchorPath([hotelStop('09:00'), hotelStop('09:01', 'hotel-base', 'Airport Inn')])).toBe(false);
+  const lockedStop = { ...hotelStop('09:01'), locked: true };
+  expect(isSyntheticHotelAnchorPath([hotelStop('09:00'), lockedStop])).toBe(false);
 });
 
 test('Plan shows both booking times once on a single day with an older wallet booking', async ({ mount, page }) => {
@@ -1136,4 +1178,3 @@ test.describe('Trip Workspace Renovated Components', () => {
     });
   });
 });
-

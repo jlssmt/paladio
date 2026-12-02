@@ -24,7 +24,7 @@ import { hydrateDayTransitIndices } from '@/utils/transitFetch';
 import { autoFillDayItineraryHours } from '@/utils/itinerarySchedule';
 import { notify } from '@/utils/notify';
 import { formatTransitDuration, getScheduledPoiTimes, getPoiOpeningHours } from '@/utils/date';
-import { getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
+import { getHotelStayLabels, getHotelStopTime, isSyntheticHotelAnchorPath } from '@/utils/hotelTimeline';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
@@ -3561,6 +3561,7 @@ export function TripUnifiedSidebar({
                     {/* Scheduled Days and Stops Timeline */}
                     {displayedDays.map((dayObj) => {
                       const path = dayObj.itinerary?.path || [];
+                      const syntheticHotelAnchors = !isEditMode && isSyntheticHotelAnchorPath(path);
                       const isHiddenDraggedSourceDay =
                         draggedPoi !== null && selectedDay !== 'all' && dayObj.day !== selectedDay;
 
@@ -3664,7 +3665,7 @@ export function TripUnifiedSidebar({
                               </span>
                             )}
                             <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)', flexShrink: 0 }}>
-                              {t('sidebar.stops_upper_count', { count: path.length })}
+                              {t('sidebar.stops_upper_count', { count: syntheticHotelAnchors ? 1 : path.length })}
                             </span>
                           </div>
 
@@ -3750,7 +3751,7 @@ export function TripUnifiedSidebar({
 
                                 {/* Transit Leg / Connector between stops (Droppable) */}
                                 {poiIdx > 0 && (
-                                  transitMode === 'detailed' && transitFromPrev ? (
+                                  !syntheticHotelAnchors && transitMode === 'detailed' && transitFromPrev ? (
                                     <div
                                       style={{ margin: '2px 0 2px 16px' }}
                                       onDragOver={(e) => {
@@ -3804,13 +3805,14 @@ export function TripUnifiedSidebar({
                                           width: '0px',
                                           height: '100%',
                                           borderLeft: '2px dashed var(--color-accent-teal-deep, #0F4C5C)',
-                                          opacity: 0.9,
+                                          opacity: syntheticHotelAnchors ? 0 : 0.9,
                                         }}
                                       />
                                     </div>
                                   )
                                 )}
 
+                                {!(syntheticHotelAnchors && poiIdx === path.length - 1) && (
                                 <div
                                   key={justInserted?.day === dayObj.day && justInserted.index === poiIdx ? `ins-${justInserted.key}` : undefined}
                                   data-paladio-stop-index={poiIdx}
@@ -3968,6 +3970,7 @@ export function TripUnifiedSidebar({
                                     }}
                                   />
                                 </div>
+                                )}
                               </React.Fragment>
                             );
                           })}

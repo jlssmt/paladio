@@ -8,7 +8,7 @@ import { apiFetch, resolveApiMediaUrl } from '@/utils/api';
 import { extractTripTitle, countWaypoints, extractTotalCost, extractTripBudget } from '@/utils/tripParser';
 import { BASELINE_EUR_RATES, convertCurrency, fetchEurRates } from '@/utils/currencyResolver';
 import { formatTransitDuration, getScheduledPoiTimes } from '@/utils/date';
-import { getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
+import { getHotelDisplayPath, getHotelStayLabels, getHotelStopTime } from '@/utils/hotelTimeline';
 import { BarcodeStripe } from '@/components/past-trip/BarcodeStripe';
 import { CodeRenderer } from '@/components/trip-workspace/wallet/codes/CodeRenderer';
 
@@ -867,6 +867,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
           const dayTitle = dayObj.theme || dayObj.anchor || t('print.day_highlights', { day: dayNumber });
           const dayDate = calculateDayDate(trip.start_date, dayIdx, locale);
           const path: any[] = Array.isArray(dayObj.itinerary?.path) ? dayObj.itinerary.path : [];
+          const displayPath = getHotelDisplayPath(path);
 
           return (
             <div
@@ -927,7 +928,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
                   }}
                 >
                   {dayDate && <div>{dayDate}</div>}
-                  <div style={{ fontSize: '10px', color: '#94A3B8' }}>{t('print.stops_count_upper', { count: path.length })}</div>
+                  <div style={{ fontSize: '10px', color: '#94A3B8' }}>{t('print.stops_count_upper', { count: displayPath.length })}</div>
                 </div>
               </div>
 
@@ -941,7 +942,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
                     {t('print.rest_day_empty')}
                   </div>
                 ) : (
-                  path.map((stop: any, stopIdx: number) => {
+                  displayPath.map((stop: any, stopIdx: number) => {
                     const times = getScheduledPoiTimes(stop);
                     const hotelStopTime = getHotelStopTime(path, stopIdx, times, t);
                     const poi = stop.poi || {};

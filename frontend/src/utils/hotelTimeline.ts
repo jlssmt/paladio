@@ -1,18 +1,64 @@
 import type { TripTicket } from '@/hooks/useTripTickets';
 import type { RouteItineraryData } from '@/types/domain';
-import { formatPoiTime, getTripDayDate } from '@/utils/date';
+import { formatPoiTime, getScheduledPoiTimes, getTripDayDate } from '@/utils/date';
 import { isAirportPoi, isHotelPoi } from '@/utils/poiCategory';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
-type TimelineDay = Omit<NonNullable<RouteItineraryData['days']>[number], 'day'> & { day?: number };
+type StopFlags = { locked?: boolean; is_fixed?: boolean };
+type HotelPathStop = Parameters<typeof getScheduledPoiTimes>[0] & StopFlags & {
+  poi?: NonNullable<Parameters<typeof isHotelPoi>[0]> & StopFlags;
+};
+type TimelineDay = {
+  day?: number;
+  date?: string;
+  itinerary?: { path?: HotelPathStop[] };
+};
+
+function isLockedStop(stop: HotelPathStop): boolean {
+  return stop.locked === true || stop.is_fixed === true || stop.poi?.locked === true || stop.poi?.is_fixed === true;
+}
+
+function normalizedHotelName(name?: string | null): string {
+  return (name || '').replace(/\s*\((?:start|end)\)\s*$/i, '').trim().toLowerCase();
+}
+
+function minuteOfDay(time: string): number | undefined {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : undefined;
+}
+
+/** Generated blank-day anchors are two copies of the same hotel, not a real departure and return. */
+export function isSyntheticHotelAnchorPath(path: HotelPathStop[] | undefined): boolean {
+  if (!Array.isArray(path) || path.length !== 2) return false;
+  const [first, last] = path;
+  if (!isHotelPoi(first?.poi) || !isHotelPoi(last?.poi)) return false;
+  if (isLockedStop(first) || isLockedStop(last)) return false;
+  const firstName = normalizedHotelName(first.poi?.name);
+  const lastName = normalizedHotelName(last.poi?.name);
+  const firstId = (first.poi?.id || '').trim().toLowerCase();
+  const lastId = (last.poi?.id || '').trim().toLowerCase();
+  const sameHotel = firstName && lastName ? firstName === lastName : Boolean(firstId) && firstId === lastId;
+  if (!sameHotel) return false;
+  if (firstId === 'hotel-base' && lastId === 'hotel-base') return true;
+
+  const firstStart = minuteOfDay(getScheduledPoiTimes(first).start);
+  const lastStart = minuteOfDay(getScheduledPoiTimes(last).start);
+  return firstStart !== undefined && lastStart !== undefined && lastStart - firstStart === 1;
+}
+
+/** Read-only views collapse the synthetic pair to the single hotel it represents. */
+export function getHotelDisplayPath<T extends HotelPathStop>(path: T[]): T[] {
+  return isSyntheticHotelAnchorPath(path) ? path.slice(0, 1) : path;
+}
 
 export function getHotelStopTime(
-  path: { poi?: Parameters<typeof isHotelPoi>[0] }[],
+  path: HotelPathStop[],
   index: number,
   { start, end }: { start: string; end: string },
   t: Translate,
 ): string | undefined {
   if (!isHotelPoi(path[index]?.poi)) return undefined;
+  if (isSyntheticHotelAnchorPath(path)) return '';
   const isFirst = index === 0;
   const isLast = index === path.length - 1;
   if (!isFirst && !isLast && start !== end) return undefined;
@@ -66,7 +112,7 @@ export function getHotelStayLabels(
   );
   const configuredName = stays.find((stay) => stay?.name)?.name;
   const routeName = hotelDays[0]?.itinerary?.path?.find((stop) => isHotelPoi(stop.poi))?.poi?.name;
-  const hotelName = (configuredName || routeName || '').replace(/\s*\((?:start|end)\)$/i, '').trim().toLowerCase();
+  const hotelName = normalizedHotelName(configuredName || routeName);
   // A generic "Hotel" stop does not identify which hotel the wallet ticket belongs to.
   const identifiedHotel = Boolean(hotelName) && hotelName !== 'hotel';
   const bookings = tickets.filter((ticket) =>
