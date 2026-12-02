@@ -7,6 +7,7 @@ import { LockIcon, SearchIcon, EditIcon, TrashIcon } from '@/components/icons';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
 import { TicketAttachments } from '../parts/TicketAttachments';
+import styles from './TicketShell.module.css';
 
 interface TicketShellProps {
   ticket: TripTicket;
@@ -49,12 +50,11 @@ export function TicketShell({
     <article
       tabIndex={0}
       aria-label={`${t(typeConfig.labelKey)}: ${ticket.title}`}
+      className={styles.card}
       style={{
         background: 'var(--color-surface-card)',
         border: `1px solid var(--color-border-subtle)`,
         borderRadius: '12px',
-        display: 'flex',
-        flexDirection: 'row',
         position: 'relative',
         boxShadow: 'var(--shadow-sm)',
         overflow: 'hidden',
@@ -291,6 +291,7 @@ export function TicketShell({
       {/* Perforated Notched Tear Divider */}
       <div
         aria-hidden="true"
+        className={styles.divider}
         style={{
           width: '1px',
           borderLeft: '1px dashed var(--color-border-subtle)',
@@ -328,9 +329,8 @@ export function TicketShell({
 
       {/* Credential Stub (Right Section) */}
       <div
+        className={styles.stub}
         style={{
-          width: '140px',
-          padding: '1rem',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',

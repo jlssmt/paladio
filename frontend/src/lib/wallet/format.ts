@@ -115,13 +115,20 @@ export function formatRelativeSlot(isoString?: string | null, localeOverride?: s
 /**
  * Defect #6 fix: Don't display a computed flight duration unless both timestamps are known and timezone-aware.
  */
+export interface TicketDuration {
+  /** Compact, fixed-width friendly form such as "6:30 h". */
+  compact: string;
+  /** Full localized wording for aria-label/title. */
+  label: string;
+}
+
 export function calculateDuration(
   start?: string | null,
   end?: string | null,
   startTz?: string | null,
   endTz?: string | null,
   localeOverride?: string
-): string | null {
+): TicketDuration | null {
   if (!start || !end) return null;
   // If timezones are not specified or naive, return null rather than wrong duration
   if (!startTz && !endTz) return null;
@@ -136,9 +143,10 @@ export function calculateDuration(
 
     const h = Math.floor(diffMins / 60);
     const m = diffMins % 60;
-    if (h === 0) return translate('wallet.duration_minutes', { minutes: m }, localeOverride);
-    if (m === 0) return translate('wallet.duration_hours', { hours: h }, localeOverride);
-    return translate('wallet.duration_hours_minutes', { hours: h, minutes: m }, localeOverride);
+    const compact = `${h}:${String(m).padStart(2, '0')} h`;
+    if (h === 0) return { compact, label: translate('wallet.duration_minutes', { minutes: m }, localeOverride) };
+    if (m === 0) return { compact, label: translate('wallet.duration_hours', { hours: h }, localeOverride) };
+    return { compact, label: translate('wallet.duration_hours_minutes', { hours: h, minutes: m }, localeOverride) };
   } catch {
     return null;
   }

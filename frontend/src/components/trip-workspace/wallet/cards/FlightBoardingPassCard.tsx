@@ -93,19 +93,33 @@ export function FlightBoardingPassCard({
       }
     >
       {/* Flight Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700, color: '#0284C7' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0, flex: '1 1 auto' }}>
+          <span
+            className="font-mono"
+            style={{ fontSize: '13px', fontWeight: 700, color: '#0284C7', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
             {flightNumber}
           </span>
           {ticket.holder_name && (
-            <span className="font-mono text-muted" style={{ fontSize: '11px', color: 'var(--color-text-muted, #64748B)' }}>
+            <span
+              className="font-mono text-muted"
+              title={ticket.holder_name}
+              style={{
+                fontSize: '11px',
+                color: 'var(--color-text-muted, #64748B)',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               · {ticket.holder_name}
             </span>
           )}
         </div>
         {ticket.reference_code && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, marginLeft: 'auto' }}>
             <span className="font-mono text-muted" style={{ fontSize: '10px', color: 'var(--color-text-muted, #64748B)' }}>
               {t('wallet.pnr_label')}
             </span>
@@ -145,6 +159,8 @@ export function FlightBoardingPassCard({
           {duration && (
             <span
               className="font-mono"
+              aria-label={duration.label}
+              title={duration.label}
               style={{
                 fontSize: '10px',
                 color: '#0369A1',
@@ -152,9 +168,10 @@ export function FlightBoardingPassCard({
                 border: '1px solid #BAE6FD',
                 padding: '1px 6px',
                 borderRadius: '4px',
+                whiteSpace: 'nowrap',
               }}
             >
-              {duration}
+              {duration.compact}
             </span>
           )}
         </div>
@@ -242,7 +259,18 @@ export function FlightBoardingPassCard({
           <div className="font-mono text-muted" style={{ fontSize: '9px', color: 'var(--color-text-muted, #64748B)' }}>
             {t('wallet.class')}
           </div>
-          <div className="font-mono" style={{ fontSize: '11px', color: '#0284C7', fontWeight: 600 }}>
+          <div
+            className="font-mono"
+            title={cabinClass}
+            style={{
+              fontSize: '11px',
+              color: '#0284C7',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
             {cabinClass}
           </div>
         </div>
