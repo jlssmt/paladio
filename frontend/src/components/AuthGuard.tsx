@@ -10,7 +10,6 @@ import { useNavigationStore } from '@/stores/navigationStore';
 import { AppSidebar } from './AppSidebar';
 import { FloatingDock } from './FloatingDock';
 import { NotificationBell } from './NotificationBell';
-import { LocationToggle } from './LocationToggle';
 import { PaladioLoader } from './common/PaladioLoader';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -111,7 +110,6 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         </Link>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <LocationToggle />
           <NotificationBell />
         </div>
       </header>

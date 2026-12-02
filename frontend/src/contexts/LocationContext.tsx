@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { translate } from '@/stores/localeStore';
 import { haversineMeters } from '@/utils/deviceLocation';
 import { notify } from '@/utils/notify';
@@ -22,6 +23,12 @@ const NOTICE_KEY = 'paladio-location-notice-seen';
 const STALE_FIX_MS = 2 * 60 * 1000;
 const MIN_MOVE_M = 50;
 
+const TRIP_WORKSPACE_PATH = /^\/trips\/[^/]+(?:\/|$)/;
+
+function isTripWorkspacePath(pathname: string | null | undefined): boolean {
+  return typeof pathname === 'string' && TRIP_WORKSPACE_PATH.test(pathname);
+}
+
 const LocationContext = createContext<LocationContextValue | null>(null);
 const DISABLED_LOCATION: LocationContextValue = {
   enabled: false,
@@ -37,7 +44,15 @@ function persistEnabled(enabled: boolean) {
   }
 }
 
-export function LocationProvider({ children }: { children: React.ReactNode }) {
+interface LocationProviderProps {
+  children: React.ReactNode;
+  // Component-test seam; the app always uses the router path.
+  pathnameOverride?: string;
+}
+
+export function LocationProvider({ children, pathnameOverride }: LocationProviderProps) {
+  const routerPathname = usePathname();
+  const pathname = pathnameOverride ?? routerPathname;
   const [enabled, setEnabled] = useState(false);
   const [position, setPosition] = useState<DevicePosition | null>(null);
   const noticeShownRef = useRef(false);
@@ -59,11 +74,15 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !isTripWorkspacePath(pathname)) {
+      // The watch is stopped here, so drop coordinates that only made sense on the trip page.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPosition(null);
+      return;
+    }
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       notify.warning(translate('location.unavailable_title'), translate('location.unavailable_body'));
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       disable();
       return;
     }
@@ -97,7 +116,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [enabled, disable]);
+  }, [enabled, pathname, disable]);
 
   const toggle = useCallback(() => {
     if (enabled) {

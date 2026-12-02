@@ -25,21 +25,14 @@ test.describe('Mobile headers at 360x740', () => {
     });
   });
 
-  test('mobile app header stays within the viewport and keeps the toggle and bell usable', async ({ page }) => {
+  test('mobile app header has no location toggle and stays within the viewport', async ({ page }) => {
     await page.goto('/dashboard');
     const header = page.locator('header.mobile-app-header');
     await expect(header).toBeVisible({ timeout: 15000 });
     const dismiss = page.getByRole('button', { name: /Dismiss/i });
     if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
-    const toggle = header.getByTestId('location-toggle');
-    await expect(toggle).toBeVisible();
     await shot(page, 'dashboard');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-
+    await expect(header.getByTestId('location-toggle')).toHaveCount(0);
     await expect(header.getByRole('button', { name: /Notifications/i })).toBeVisible();
 
     const metrics = await header.evaluate((el) => ({
@@ -128,5 +121,36 @@ test.describe('Mobile headers at 360x740', () => {
     // The base trip header already overflows on phones; the compact toggle may only
     // add its own width (~48px including the flex gap), never more.
     expect(metrics.withToggle.scrollWidth).toBeLessThanOrEqual(metrics.withoutToggle.scrollWidth + 48);
+
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(250);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(250);
+    const share = header.getByRole('button', { name: /Share/i });
+    const readStyle = (locator: typeof toggle) =>
+      locator.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          height: el.getBoundingClientRect().height,
+          fontSize: s.fontSize,
+          color: s.color,
+          border: s.border,
+        };
+      });
+    const toggleDesktop = await readStyle(toggle);
+    const shareDesktop = await readStyle(share);
+    expect(toggleDesktop.height).toBe(shareDesktop.height);
+    expect(toggleDesktop.fontSize).toBe(shareDesktop.fontSize);
+    expect(toggleDesktop.color).toBe(shareDesktop.color);
+    expect(toggleDesktop.border).toBe(shareDesktop.border);
+
+    await toggle.hover();
+    await page.waitForTimeout(250);
+    const toggleHoverBorder = await toggle.evaluate((el) => getComputedStyle(el).borderColor);
+    await share.hover();
+    await page.waitForTimeout(250);
+    const shareHoverBorder = await share.evaluate((el) => getComputedStyle(el).borderColor);
+    expect(toggleHoverBorder).toBe(shareHoverBorder);
   });
 });

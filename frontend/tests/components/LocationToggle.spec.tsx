@@ -128,6 +128,37 @@ test('restores stored ON after remount without a tap and starts watching', async
   ).toBe(true);
 });
 
+test('stored ON watches only on trip workspace routes and clears the fix when leaving', async ({ mount, page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('paladio-location-enabled', '1');
+    localStorage.setItem('paladio-location-notice-seen', '1');
+  });
+
+  const component = await mount(<LocationToggleHarness pathname="/vault/mock-trip-123" />);
+  await expect(component.getByRole('button', { name: 'Location on' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  expect(await page.evaluate(() => window.__geo.watchCalls.length)).toBe(0);
+
+  await component.update(<LocationToggleHarness pathname="/trips/mock-trip-123" />);
+  await expect.poll(() => page.evaluate(() => window.__geo.watchCalls.length)).toBe(1);
+  await page.evaluate(() =>
+    window.__geo.emit({ latitude: 35.68, longitude: 139.76, accuracy: 10 })
+  );
+  await expect(component.getByTestId('probe')).toHaveText('on:35.68,139.76');
+
+  await component.update(<LocationToggleHarness pathname="/vault/mock-trip-123" />);
+  await expect(component.getByTestId('probe')).toHaveText('on:no-position');
+  expect(await page.evaluate(() => window.__geo.clearCalls)).toEqual([7]);
+
+  await component.update(<LocationToggleHarness pathname="/dashboard" />);
+  expect(await page.evaluate(() => window.__geo.watchCalls.length)).toBe(1);
+
+  await component.update(<LocationToggleHarness pathname="/trips/mock-trip-123" />);
+  await expect.poll(() => page.evaluate(() => window.__geo.watchCalls.length)).toBe(2);
+});
+
 test('first-enable provider notice is not shown again after remount', async ({ mount, page }) => {
   const first = await mount(<LocationToggleHarness />);
   await first.getByRole('button', { name: 'Location off' }).click();

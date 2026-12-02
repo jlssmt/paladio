@@ -11,7 +11,6 @@ import { HelpArticleView } from '@/components/help/HelpArticleView';
 import { PaladioLoader } from '@/components/common/PaladioLoader';
 import { ChevronLeftIcon } from '@/components/icons';
 import { useTranslation } from '@/hooks/useTranslation';
-import { LocationToggle } from '@/components/LocationToggle';
 import { useAnimatedMount, useEscapeAndFocusReturn } from '@/hooks/useAnimatedMount';
 import styles from './help.module.css';
 
@@ -187,7 +186,6 @@ function HelpPageInner() {
 
         {/* Header Right Actions */}
         <div className={styles.headerActions}>
-          <LocationToggle />
           <Link href="/dashboard" className={styles.backBtn} aria-label={t('config.back_to_app')}>
             <ChevronLeftIcon size={14} aria-hidden="true" />
             <span>{t('config.back_to_app')}</span>

@@ -13,9 +13,9 @@ function Probe() {
   );
 }
 
-export function LocationToggleHarness() {
+export function LocationToggleHarness({ pathname = '/trips/mock-trip-123' }: { pathname?: string }) {
   return (
-    <LocationProvider>
+    <LocationProvider pathnameOverride={pathname}>
       <LocationToggle />
       <Probe />
     </LocationProvider>

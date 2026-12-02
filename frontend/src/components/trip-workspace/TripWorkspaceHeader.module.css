@@ -57,8 +57,9 @@
 }
 
 .shareButton {
+  height: 32px;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 0 12px;
 }
 
 .shareLabel {

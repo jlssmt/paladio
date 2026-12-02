@@ -7,7 +7,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator';
 import { NotificationBell } from './NotificationBell';
-import { LocationToggle } from './LocationToggle';
 import { UserMenu } from './UserMenu';
 import styles from './FloatingDock.module.css';
 
@@ -174,7 +173,6 @@ export function FloatingDock() {
 
           {/* Right Section: Notification Bell + User Avatar (Photo Only) */}
           <div className={styles.rightSection}>
-            <LocationToggle />
             <NotificationBell placement="top" />
             {user && <UserMenu dockMode={true} />}
           </div>
