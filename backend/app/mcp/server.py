@@ -1,16 +1,38 @@
 """FastMCP server initialization and mounting helper for Paladio."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
+from app.mcp import prompts, resources, tools
+from app.mcp.auth import get_mcp_allowed_hosts
 from app.mcp.schemas import make_annotations
-from app.mcp import tools
-from app.mcp import resources
-from app.mcp import prompts
+
+
+def _build_transport_security() -> TransportSecuritySettings:
+    hosts = get_mcp_allowed_hosts()
+    allowed_hosts: list[str] = []
+    allowed_origins: list[str] = []
+    for host in hosts:
+        if ":" in host:
+            allowed_hosts.append(f"[{host}]:*")
+            allowed_origins.extend([f"http://[{host}]:*", f"https://[{host}]:*"])
+        else:
+            allowed_hosts.append(f"{host}:*")
+            allowed_origins.extend([f"http://{host}:*", f"https://{host}:*"])
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
+
 
 mcp = FastMCP(
     name="paladio",
     instructions="Paladio Sovereign Trip Agent & Itinerary Optimization Engine",
+    transport_security=_build_transport_security(),
 )
 
 # ---------------------------------------------------------------------------
@@ -551,6 +573,22 @@ mcp.prompt("add_dinner_near")(prompts.prompt_add_dinner_near)
 
 
 def mount_mcp_app(fastapi_app: FastAPI, path: str = "/mcp") -> None:
-    """Mounts the FastMCP streamable-HTTP and SSE app on the main FastAPI application."""
+    """Mounts the FastMCP streamable-HTTP app on the main FastAPI application."""
+    mcp.settings.streamable_http_path = path
     streamable_app = mcp.streamable_http_app()
-    fastapi_app.mount(path, streamable_app)
+    fastapi_app.mount("/", streamable_app)
+
+
+@asynccontextmanager
+async def mcp_lifespan():
+    """Runs the FastMCP StreamableHTTP session manager task group during app lifespan."""
+    mcp.streamable_http_app()
+    session_manager = mcp.session_manager
+    # Allow FastAPI lifespan to be entered multiple times in the same process (e.g. TestClient in pytest).
+    if (
+        getattr(session_manager, "_has_started", False)
+        and getattr(session_manager, "_task_group", None) is None
+    ):
+        session_manager._has_started = False
+    async with session_manager.run():
+        yield

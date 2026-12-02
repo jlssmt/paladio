@@ -10,6 +10,34 @@ from app.adapters.repositories.sql_user_repository import SqlUserRepository
 from app.db.models import UserModel
 
 
+_DEFAULT_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "::1")
+
+
+def _normalize_host(raw_host: str) -> str:
+    host = raw_host.strip().lower()
+    if not host:
+        return ""
+    if host.startswith("["):
+        end = host.find("]")
+        if end != -1:
+            return host[1:end]
+    if ":" in host and host.count(":") == 1:
+        return host.split(":", 1)[0]
+    return host
+
+
+def get_mcp_allowed_hosts() -> list[str]:
+    """Return allowed Host/Origin hostnames for Streamable HTTP MCP requests."""
+    hosts = list(_DEFAULT_ALLOWED_HOSTS)
+    extra = (os.getenv("MCP_ALLOWED_HOSTS") or "").strip()
+    if extra:
+        for item in extra.split(","):
+            normalized = _normalize_host(item)
+            if normalized and normalized not in hosts:
+                hosts.append(normalized)
+    return hosts
+
+
 def verify_origin_and_host(
     request: Request, allowed_hosts: list[str] | None = None
 ) -> bool:
@@ -17,9 +45,13 @@ def verify_origin_and_host(
     Validates Host and Origin headers to protect local MCP HTTP endpoints against DNS rebinding attacks.
     """
     if allowed_hosts is None:
-        allowed_hosts = ["localhost", "127.0.0.1", "0.0.0.0"]
+        allowed_hosts = get_mcp_allowed_hosts()
+    else:
+        allowed_hosts = [
+            _normalize_host(h) for h in allowed_hosts if _normalize_host(h)
+        ]
 
-    host_header = request.headers.get("host", "").split(":")[0]
+    host_header = _normalize_host(request.headers.get("host", ""))
     if host_header and host_header not in allowed_hosts:
         return False
 
@@ -28,7 +60,7 @@ def verify_origin_and_host(
         from urllib.parse import urlparse
 
         parsed = urlparse(origin)
-        origin_host = parsed.hostname or ""
+        origin_host = (parsed.hostname or "").lower()
         if origin_host not in allowed_hosts:
             return False
 

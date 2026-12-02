@@ -8,7 +8,7 @@ Every external MCP tool call resolves an authenticated `UserModel` and checks tr
 
 | Transport | Entrypoint | Authentication & origin rules |
 | :--- | :--- | :--- |
-| **Streamable HTTP** | `POST/GET /mcp` (`mount_mcp_app` in FastAPI) | Requires `Authorization: Bearer your_jwt_here` plus `verify_origin_and_host` (`Host`/`Origin` restricted to `localhost`, `127.0.0.1`, `0.0.0.0`) |
+| **Streamable HTTP** | `POST/GET /mcp` (`mount_mcp_app` in FastAPI) | Requires `Authorization: Bearer your_jwt_here` plus `verify_origin_and_host` (`Host`/`Origin` restricted to `localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, plus any hosts in `MCP_ALLOWED_HOSTS`) |
 | **`stdio`** | `python -m app.mcp` (`backend/app/mcp/__main__.py`) | Authenticates against `PALADIO_API_TOKEN` (resolving the earliest active account) or decodes a JWT fallback |
 | **In-process** | `TripAgentRunner` (`with_user_context`) | Shares the active WebSocket user and SQLAlchemy session directly without HTTP overhead |
 

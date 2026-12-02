@@ -20,7 +20,7 @@ FastMCP mounts on the FastAPI gateway at `POST/GET /mcp` (`mount_mcp_app`), expo
 
 1. Sign into Paladio or obtain an access token via `POST /api/auth/login`.
 2. Point your MCP client to `http://127.0.0.1:8000/mcp` with an `Authorization: Bearer your_jwt_access_token_here` header.
-3. Keep connections targeting `localhost` or `127.0.0.1` unless configuring an SSH tunnel or reverse proxy update, because `verify_origin_and_host` rejects untrusted `Host` and `Origin` headers to prevent DNS rebinding attacks.
+3. By default, only `localhost`, `127.0.0.1`, `0.0.0.0`, and `::1` are allowed in `Host` and `Origin` headers. To connect through a reverse proxy or LAN hostname, set `MCP_ALLOWED_HOSTS=paladio.example.com` (comma-separated) on the `api` service; otherwise use `localhost`, an SSH tunnel, or `stdio`.
 
 ## Connecting Claude Desktop via `stdio` (`python -m app.mcp`)
 

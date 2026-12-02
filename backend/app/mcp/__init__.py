@@ -1,12 +1,13 @@
 """Paladio MCP Server Package."""
 
-from app.mcp.server import mcp, mount_mcp_app
-from app.mcp.context import UserContext, with_user_context, get_user_context
+from app.mcp.context import UserContext, get_user_context, with_user_context
+from app.mcp.server import mcp, mcp_lifespan, mount_mcp_app
 
 __all__ = [
-    "mcp",
-    "mount_mcp_app",
     "UserContext",
-    "with_user_context",
     "get_user_context",
+    "mcp",
+    "mcp_lifespan",
+    "mount_mcp_app",
+    "with_user_context",
 ]

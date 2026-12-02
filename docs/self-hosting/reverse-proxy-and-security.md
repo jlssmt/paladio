@@ -15,6 +15,9 @@ Running Paladio on a LAN or public domain with `ENVIRONMENT=production` activate
 
 Route `/api/*` and `/mcp` to `127.0.0.1:8000` (backend FastAPI) and all remaining traffic to `127.0.0.1:3000` (Next.js frontend), preserving `Upgrade` and `Connection` headers for `/api/ws/stream` and `/api/ws/trip-agent/{trip_id}`.
 
+!!! warning "Keep `/mcp` local unless `MCP_ALLOWED_HOSTS` is set"
+    By default, `verify_origin_and_host` (`backend/app/mcp/auth.py`) and FastMCP transport security restrict `/mcp` `Host` and `Origin` headers to `localhost`, `127.0.0.1`, `0.0.0.0`, and `::1` to block DNS rebinding. If you expose `/mcp` behind a TLS reverse proxy, set `MCP_ALLOWED_HOSTS=paladio.example.com` on the `api` service and forward `/mcp` with `Host $host` (otherwise connect locally, over `stdio` with `PALADIO_API_TOKEN`, or via an SSH tunnel / private VPN).
+
 === "Caddy"
 
     ```caddyfile
