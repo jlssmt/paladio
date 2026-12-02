@@ -12,6 +12,8 @@ from app.agent.events import AgentClientMessage, AgentServerEvent
 from app.agent.runner import TripAgentRunner
 from app.agent.session import (
     cancel_active_turn,
+    clear_session_history,
+    get_session_history,
     register_cancel_token,
     unregister_cancel_token,
 )
@@ -67,6 +69,21 @@ async def trip_agent_websocket(
 
     await websocket.accept()
     logger.info(f"TripAgent WS connected: trip={trip_id}, user={user.id}")
+
+    stored = await get_session_history(trip_id, user.id)
+    history_ev = AgentServerEvent(
+        event="history",
+        messages=[
+            {
+                "role": entry["role"],
+                "content": entry.get("content") or "",
+                "timestamp": entry.get("timestamp") or 0,
+            }
+            for entry in stored
+            if entry.get("role") in ("user", "assistant")
+        ],
+    )
+    await websocket.send_text(history_ev.model_dump_json())
 
     runner = TripAgentRunner()
     active_turn_task: Optional[asyncio.Task] = None
@@ -267,6 +284,16 @@ async def trip_agent_websocket(
                         code="UNDO_FAILED",
                     )
                     await websocket.send_text(err_ev.model_dump_json())
+
+            # F) Clear history. Cancel only this socket's turn: the cancel token
+            # is per trip and may belong to another user's active turn.
+            elif msg_type == "clear":
+                if active_turn_task and not active_turn_task.done():
+                    await cancel_active_turn(trip_id)
+                    active_turn_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await active_turn_task
+                await clear_session_history(trip_id, user.id)
 
     except WebSocketDisconnect:
         logger.info(f"TripAgent WS disconnected: trip={trip_id}, user={user.id}")

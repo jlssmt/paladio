@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,11 @@ from app.db.models import TripModel, UserModel
 from app.main import app
 from app.mcp.proposals import create_proposal
 from app.agent.runner import TripAgentRunner
+from app.agent.session import (
+    get_session_key,
+    register_cancel_token,
+    unregister_cancel_token,
+)
 from pydantic_ai.models.test import TestModel
 
 
@@ -190,6 +196,7 @@ async def test_ws_proposal_approval_and_undo_flow(ws_test_trip):
     with client.websocket_connect(
         f"/api/ws/trip-agent/{trip_id}?token={owner_token}"
     ) as ws:
+        ws.receive_json()  # initial history event
         # Send approve message
         ws.send_json({"type": "approve", "proposal_id": prop_id})
 
@@ -208,6 +215,120 @@ async def test_ws_proposal_approval_and_undo_flow(ws_test_trip):
         ev_undo = ws.receive_json()
         assert ev_undo["event"] == "trip_updated"
         assert ev_undo["revision"] == 2
+
+
+def _patch_redis(monkeypatch, store):
+    class FakeRedis:
+        async def lrange(self, redis_key, start, end):
+            return store.get(redis_key, [])
+
+        async def delete(self, redis_key):
+            store.pop(redis_key, None)
+            return 1
+
+    async def fake_get_redis():
+        return FakeRedis()
+
+    async def no_redis():
+        raise RuntimeError("redis unavailable in test")
+
+    monkeypatch.setattr("app.agent.session.get_redis", fake_get_redis)
+    monkeypatch.setattr("app.agent.api.get_redis", no_redis)
+
+
+def test_ws_sends_stored_history_on_connect(ws_test_trip, monkeypatch):
+    """Connect replays the server session, stripped of metadata; empty stays empty."""
+    trip_id = ws_test_trip["trip_id"]
+    owner = ws_test_trip["owner"]
+    key = get_session_key(trip_id, owner.id)
+    store = {
+        key: [
+            json.dumps(
+                {
+                    "role": "user",
+                    "content": "Hola",
+                    "timestamp": 111.0,
+                    "metadata": {},
+                }
+            ),
+            json.dumps(
+                {
+                    "role": "assistant",
+                    "content": "Buenas",
+                    "timestamp": 112.0,
+                    "metadata": {"active_domains": ["itinerary"]},
+                }
+            ),
+        ]
+    }
+    _patch_redis(monkeypatch, store)
+
+    url = f"/api/ws/trip-agent/{trip_id}?token={ws_test_trip['owner_token']}"
+    client = TestClient(app)
+    with client.websocket_connect(url) as ws:
+        ev = ws.receive_json()
+        assert ev["event"] == "history"
+        assert ev["messages"] == [
+            {"role": "user", "content": "Hola", "timestamp": 111.0},
+            {"role": "assistant", "content": "Buenas", "timestamp": 112.0},
+        ]
+
+    store.clear()
+    with client.websocket_connect(url) as ws:
+        ev = ws.receive_json()
+        assert ev["event"] == "history"
+        assert ev["messages"] == []
+
+
+def test_ws_clear_deletes_server_session(ws_test_trip, monkeypatch):
+    """Clearing the chat must delete the Redis session, not just the UI state."""
+    trip_id = ws_test_trip["trip_id"]
+    owner = ws_test_trip["owner"]
+    key = get_session_key(trip_id, owner.id)
+    store = {key: ['{"role": "user", "content": "secret"}']}
+    _patch_redis(monkeypatch, store)
+
+    client = TestClient(app)
+    with client.websocket_connect(
+        f"/api/ws/trip-agent/{trip_id}?token={ws_test_trip['owner_token']}"
+    ) as ws:
+        ws.receive_json()  # initial history event
+        ws.send_json({"type": "clear"})
+        # reject is processed after clear and replies, so it acts as a barrier.
+        ws.send_json({"type": "reject"})
+        ev = ws.receive_json()
+        assert ev["event"] == "warning"
+
+    assert key not in store
+
+
+@pytest.mark.asyncio
+async def test_ws_clear_while_idle_does_not_cancel_other_turn(
+    ws_test_trip, monkeypatch
+):
+    """Clear must not signal the per-trip cancel token of someone else's turn."""
+    trip_id = ws_test_trip["trip_id"]
+    owner = ws_test_trip["owner"]
+    key = get_session_key(trip_id, owner.id)
+    store = {key: ['{"role": "user", "content": "secret"}']}
+    _patch_redis(monkeypatch, store)
+
+    other_turn_token = await register_cancel_token(trip_id)
+    try:
+        client = TestClient(app)
+        with client.websocket_connect(
+            f"/api/ws/trip-agent/{trip_id}?token={ws_test_trip['owner_token']}"
+        ) as ws:
+            ws.receive_json()  # initial history event
+            ws.send_json({"type": "clear"})
+            # reject is processed after clear and replies, so it acts as a barrier.
+            ws.send_json({"type": "reject"})
+            assert ws.receive_json()["event"] == "warning"
+
+            assert not other_turn_token.is_set()
+            assert key not in store
+    finally:
+        await unregister_cancel_token(trip_id)
 
 
 @pytest.mark.asyncio

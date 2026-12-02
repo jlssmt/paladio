@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   AgentChatMessage,
   AgentClientMessage,
+  AgentHistoryMessage,
   AgentServerEvent,
   ProposalItem,
   ToolCallItem,
@@ -18,6 +19,30 @@ interface UseTripAgentProps {
   tripId: string;
   uiContext?: WorkspaceContextData;
   onTripUpdated?: () => void;
+}
+
+// Server history is authoritative: keep richer local UI only when it ends on
+// the same message the server remembers.
+export function mergeServerHistory(
+  local: AgentChatMessage[],
+  history: AgentHistoryMessage[]
+): AgentChatMessage[] {
+  const lastLocal = local[local.length - 1];
+  const lastServer = history[history.length - 1];
+  if (
+    lastLocal &&
+    lastServer &&
+    lastLocal.role === lastServer.role &&
+    lastLocal.content === lastServer.content
+  ) {
+    return local;
+  }
+  return history.map((message, index) => ({
+    id: `hist_${message.timestamp}_${index}`,
+    role: message.role,
+    content: message.content,
+    timestamp: message.timestamp ? message.timestamp * 1000 : Date.now(),
+  }));
 }
 
 export function useTripAgent({ tripId, uiContext, onTripUpdated }: UseTripAgentProps) {
@@ -52,15 +77,23 @@ export function useTripAgent({ tripId, uiContext, onTripUpdated }: UseTripAgentP
   const reconnectAttemptsRef = useRef(0);
   const isUnmountedRef = useRef(false);
   const connectWsRef = useRef<() => void>(() => {});
+  const isWorkingRef = useRef(false);
+  const skipNextHistoryRef = useRef(false);
+
+  useEffect(() => {
+    isWorkingRef.current = isWorking;
+  }, [isWorking]);
 
   // Persist messages to sessionStorage
   useEffect(() => {
-    if (messages.length > 0) {
-      try {
+    try {
+      if (messages.length > 0) {
         sessionStorage.setItem(`paladio_agent_chat_${tripId}`, JSON.stringify(messages.slice(-20)));
-      } catch {
-        // Ignore
+      } else {
+        sessionStorage.removeItem(`paladio_agent_chat_${tripId}`);
       }
+    } catch {
+      // Ignore
     }
   }, [messages, tripId]);
 
@@ -68,6 +101,21 @@ export function useTripAgent({ tripId, uiContext, onTripUpdated }: UseTripAgentP
   const handleServerEvent = useCallback(
     (ev: AgentServerEvent) => {
       switch (ev.event) {
+        case 'history': {
+          // Never clobber a live turn. After a mid-turn reconnect the server
+          // already cancelled it, so skip once to keep the partial bubble.
+          if (isWorkingRef.current) return;
+          if (skipNextHistoryRef.current) {
+            skipNextHistoryRef.current = false;
+            return;
+          }
+          setMessages((prev) => {
+            if (prev[prev.length - 1]?.isStreaming) return prev;
+            return mergeServerHistory(prev, ev.messages ?? []);
+          });
+          break;
+        }
+
         case 'turn_started': {
           setIsWorking(true);
           // Add empty streaming assistant bubble (thinking indicator will display until first token)
@@ -315,6 +363,9 @@ export function useTripAgent({ tripId, uiContext, onTripUpdated }: UseTripAgentP
       ws.onclose = () => {
         setIsConnected(false);
         setIsWorking(false);
+        if (isWorkingRef.current) {
+          skipNextHistoryRef.current = true;
+        }
 
         // Mark any hanging streaming message as interrupted rather than stuck streaming
         setMessages((prev) => {
@@ -455,8 +506,12 @@ export function useTripAgent({ tripId, uiContext, onTripUpdated }: UseTripAgentP
     setLastChange(null);
   }, []);
 
-  // Clear local history
+  // Clear local and server-side history
   const clearHistory = useCallback(() => {
+    const payload: AgentClientMessage = { type: 'clear' };
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+    }
     setMessages([]);
     try {
       sessionStorage.removeItem(`paladio_agent_chat_${tripId}`);
