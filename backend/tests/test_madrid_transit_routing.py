@@ -143,7 +143,8 @@ async def test_optimize_daily_itinerary_madrid_with_transit(far_apart_madrid_poi
         destination_city="Madrid",
         start_date=date(2026, 9, 15),
         end_date=date(2026, 9, 15),
-        budget_usd=300.0,
+        budget=300.0,
+        currency="USD",
         meals=[],
     )
 

@@ -180,7 +180,7 @@ async def test_swarm_nodes_consume_engine_and_swarm_settings(db_session):
     built = await assemble_constraints_node(
         {
             "manual_constraints": {
-                "budget_usd": 1200.0,
+                "budget": 1200.0,
                 "meals": ["BREAKFAST", "LUNCH", "DINNER"],
                 "destination_city": "Kyoto",
             }

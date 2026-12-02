@@ -149,7 +149,6 @@ async def test_generate_trip_persists_without_websocket_and_preserves_metadata(
                 "description": "Weekend architecture getaway",
                 "cover_photo": "data:image/png;base64,AAAA",
                 "budget": 0,
-                "budget_usd": 0,
                 "currency": "EUR",
                 "travelers": 2,
             },
@@ -175,7 +174,6 @@ async def test_generate_trip_persists_without_websocket_and_preserves_metadata(
         assert itin["description"] == "Weekend architecture getaway"
         assert itin["cover_photo"] == "data:image/png;base64,AAAA"
         assert tc["budget"] == 0
-        assert tc["budget_usd"] == 0
         assert tc["origin_iata"] == "MAD"
         assert tc["destination_iata"] == "BCN"
         assert tc["departure_hour"] == "09:15"
@@ -292,7 +290,7 @@ async def test_interrupt_resume_preserves_metadata_and_user_isolation(
                 "start_date": start_d,
                 "end_date": end_d,
                 "budget": 950,
-                "budget_usd": 950,
+                "currency": "EUR",
             },
         )
         assert resp.status_code == 202

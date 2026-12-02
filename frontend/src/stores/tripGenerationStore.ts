@@ -734,7 +734,6 @@ export const useTripGenerationStore = create<TripGenerationStoreState>((set, get
             departure_hour: params.departureHour || '09:00',
             arrival_hour: params.arrivalHour || '20:00',
             budget: numericBudget,
-            budget_usd: numericBudget,
             currency: params.currency,
             travelers: travelersCount,
             participants: params.participants.map((p) => ({

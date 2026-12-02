@@ -1,15 +1,53 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from app.agent.runner import TripAgentRunner
+from app.agent.prompts import build_trip_digest
+from app.agent.runner import TripAgentRunner, _sum_expenses_in_currency
 from app.agent.toolsets import (
     CORE_TOOLS,
     detect_domain_toolsets,
     get_allowed_tool_names,
 )
+from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.engine import currency as fx
 from app.mcp.tools.pois import _extract_poi_items
 from app.services.llm_service import LLMConfig, LLMService
 from pydantic_ai.models.test import TestModel
+
+
+def test_agent_expense_total_uses_canonical_trip_currency(monkeypatch):
+    """Mixed-currency expenses are converted before the digest labels the total."""
+    monkeypatch.setattr(fx, "_RATES_CACHE", {})
+    fx.set_cached_rates("EUR", {"GBP": 0.8})
+    expenses = [
+        SimpleNamespace(amount=100.0, currency="EUR"),
+        SimpleNamespace(amount=100.0, currency="GBP"),
+    ]
+
+    total = _sum_expenses_in_currency(expenses, "GBP")
+    assert total == 180.0
+
+    doc = ItineraryDocument(
+        days=[],
+        travel_constraints={"budget": 500.0, "currency": "GBP"},
+    )
+    trip = SimpleNamespace(
+        id="trip-1",
+        title="London",
+        destination="London",
+        start_date="2026-06-01",
+        end_date="2026-06-02",
+        revision=0,
+        itinerary_data={},
+    )
+    digest = build_trip_digest(
+        doc=doc,
+        trip=trip,
+        expenses_total=total,
+        expenses_currency="GBP",
+    )
+    assert "Expenses logged: 180.00 GBP" in digest
 
 
 def test_detect_domain_toolsets_does_not_overactivate_on_dining():

@@ -137,13 +137,11 @@ async def test_trip_revisions_timeline_revert_and_restore(
                 "title": "Kyoto Initial",
                 "destination": "Kyoto",
                 "notes": "Bring camera",
-                "budget": 1500,
-                "currency": "EUR",
                 "days": [],
                 "travel_constraints": {
                     "title": "Kyoto Initial",
                     "destination_city": "Kyoto",
-                    "budget_usd": 1500,
+                    "budget": 1500,
                     "currency": "EUR",
                     "pace": "balanced",
                 },
@@ -177,10 +175,9 @@ async def test_trip_revisions_timeline_revert_and_restore(
 
     # 4. Revision 2: Change budget & pace
     v2_itin = dict(res_v1.json()["itinerary_data"])
-    v2_itin["budget"] = 2400
     v2_itin["travel_constraints"] = {
         **v2_itin["travel_constraints"],
-        "budget_usd": 2400,
+        "budget": 2400,
         "pace": "packed",
     }
     res_v2 = await async_client.put(
@@ -240,8 +237,7 @@ async def test_trip_revisions_timeline_revert_and_restore(
     reverted_trip = res_revert.json()
     assert reverted_trip["revision"] == 4
     reverted_itin = reverted_trip["itinerary_data"]
-    assert reverted_itin["budget"] == 1500
-    assert reverted_itin["travel_constraints"]["budget_usd"] == 1500
+    assert reverted_itin["travel_constraints"]["budget"] == 1500
     assert reverted_itin["travel_constraints"]["pace"] == "balanced"
     # Preserved from v1 and v3:
     assert reverted_itin["title"] == "Kyoto Autumn V2"
@@ -259,7 +255,7 @@ async def test_trip_revisions_timeline_revert_and_restore(
     assert restored_v1["status"] == "archived"
     assert restored_v1["itinerary_data"]["title"] == "Kyoto Autumn V2"
     assert restored_v1["itinerary_data"]["notes"] == "Bring camera"
-    assert restored_v1["itinerary_data"]["budget"] == 1500
+    assert restored_v1["itinerary_data"]["travel_constraints"]["budget"] == 1500
 
     # 9. Restore back to Version v0 (creation baseline)
     res_restore_v0 = await async_client.post(
@@ -272,7 +268,7 @@ async def test_trip_revisions_timeline_revert_and_restore(
     assert restored_v0["status"] == "active"
     assert restored_v0["itinerary_data"]["title"] == "Kyoto Initial"
     assert restored_v0["itinerary_data"]["notes"] == "Bring camera"
-    assert restored_v0["itinerary_data"]["budget"] == 1500
+    assert restored_v0["itinerary_data"]["travel_constraints"]["budget"] == 1500
 
     # 10. Confirm final timeline contains revert & restore entries
     res_list_final = await async_client.get(

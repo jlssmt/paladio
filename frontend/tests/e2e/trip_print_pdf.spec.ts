@@ -77,10 +77,8 @@ test.describe('Trip Print Dossier & PDF Export', () => {
       itinerary_data: {
         title: 'Trip to Madrid',
         destination: 'Madrid',
-        currency: 'EUR',
-        budget: 1800,
         travel_constraints: {
-          budget_usd: 1800,
+          budget: 1800,
           currency: 'EUR',
         },
         description:

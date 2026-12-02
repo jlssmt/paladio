@@ -31,11 +31,21 @@ from app.application.trip_editing.expense_service import ExpenseService
 from app.application.trip_editing.trip_service import TripService
 from app.application.trip_editing.validation import ItineraryValidator
 from app.db.models import UserModel
+from app.domain.schemas.itinerary_document import read_trip_budget
+from app.engine.currency import convert_currency
 from app.mcp.context import with_user_context
 from app.mcp.server import mcp
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
+
+
+def _sum_expenses_in_currency(expenses: list[Any], currency: str) -> float:
+    """Convert each logged expense into the trip's canonical currency."""
+    return sum(
+        convert_currency(float(expense.amount), expense.currency or "EUR", currency)
+        for expense in expenses
+    )
 
 
 class InstrumentedMCPToolset(MCPToolset):
@@ -283,7 +293,12 @@ class TripAgentRunner:
                 destination_city=trip.destination,
             )
             expenses = await ExpenseService.list_expenses(trip_id, user, session)
-            total_spent = sum(float(e.amount) for e in expenses)
+            expenses_currency = read_trip_budget(
+                getattr(doc, "travel_constraints", None)
+            )[1]
+            total_spent = await asyncio.to_thread(
+                _sum_expenses_in_currency, expenses, expenses_currency
+            )
 
             # 2. Build system prompt and trip digest
             system_prompt = build_system_prompt(trip_id=trip_id)
@@ -292,6 +307,7 @@ class TripAgentRunner:
                 trip=trip,
                 issues=issues,
                 expenses_total=total_spent,
+                expenses_currency=expenses_currency,
                 ui_context=ui_context,
             )
 

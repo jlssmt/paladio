@@ -11,7 +11,7 @@ test('includes wallet prices once in paid spend and the budget comparison', asyn
     destination: 'Bangkok, Thailand',
     start_date: '2026-12-01',
     end_date: '2026-12-02',
-    itinerary_data: { travel_constraints: { budget_usd: 300 } },
+    itinerary_data: { travel_constraints: { budget: 300, currency: 'USD' } },
   };
   const ticket = { trip_id: trip.id, currency: 'EUR' };
   const expense = { payer_id: 'traveler', amount: 60, currency: 'EUR', category: 'other' };
@@ -83,7 +83,7 @@ test('assigning a Wallet row records and links one expense without changing tota
     destination: 'Bangkok, Thailand',
     start_date: '2026-12-01',
     end_date: '2026-12-02',
-    itinerary_data: { travel_constraints: { budget_usd: 300 } },
+    itinerary_data: { travel_constraints: { budget: 300, currency: 'USD' } },
     participants: [
       { id: 'alice', trip_id: 'assign-trip', name: 'Alice', role: 'organizer', created_at: '' },
       { id: 'sam', trip_id: 'assign-trip', name: 'Sam', role: 'traveler', created_at: '' },

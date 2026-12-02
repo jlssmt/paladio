@@ -347,7 +347,6 @@ class TripGenerateRequest(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     budget: float | int | None = None
-    budget_usd: float | int | None = None
     currency: str | None = None
     auto_verify: bool = True
 

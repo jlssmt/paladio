@@ -44,7 +44,7 @@ class Plan:
     name: str
     days: int
     pace: PacePreference
-    budget_usd: float
+    budget: float
     mandatory_terms: list[str] = field(default_factory=list)
     flights: bool = False
 
@@ -112,7 +112,8 @@ def build_constraints(city: str, plan: Plan, mandatory: list[str]) -> TravelCons
         )
     return TravelConstraints(
         destination_city=city,
-        budget_usd=plan.budget_usd,
+        budget=plan.budget,
+        currency="USD",
         pace=plan.pace,
         start_date=start,
         end_date=end,
@@ -237,7 +238,7 @@ def evaluate(
             issues.append(
                 f"must-see coverage low: {covered}/{t1_available} Tier-1 visited"
             )
-    budget_eur = plan.budget_usd * 0.92
+    budget_eur = plan.budget * 0.92  # Probe plans are USD.
     if budget_eur and result.summary.total_cost_eur > budget_eur * 1.02:
         issues.append(
             f"over budget: {result.summary.total_cost_eur:.0f} > {budget_eur:.0f} EUR"

@@ -38,7 +38,8 @@ def test_build_trip_frame_balanced():
     tc = TravelConstraints(
         destination_city="Paris",
         pace=PacePreference.BALANCED,
-        budget_usd=1200.0,
+        budget=1200.0,
+        currency="USD",
         start_date=date(2026, 10, 1),
         end_date=date(2026, 10, 3),
     )

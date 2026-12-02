@@ -410,12 +410,8 @@ def compute_revision_changes(
             )
 
     # 6. Budget & Currency
-    b_budget, b_curr = read_trip_budget(
-        _as_dict(b_itin.get("travel_constraints")), b_itin
-    )
-    a_budget, a_curr = read_trip_budget(
-        _as_dict(a_itin.get("travel_constraints")), a_itin
-    )
+    b_budget, b_curr = read_trip_budget(_as_dict(b_itin.get("travel_constraints")))
+    a_budget, a_curr = read_trip_budget(_as_dict(a_itin.get("travel_constraints")))
     if b_budget != a_budget or b_curr != a_curr:
         if b_budget is not None and a_budget is not None:
             changes.append(

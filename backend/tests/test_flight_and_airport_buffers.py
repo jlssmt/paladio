@@ -73,7 +73,8 @@ async def test_optimize_daily_itinerary_buffer_and_direction():
         origin_city="Madrid",
         start_date=date(2026, 9, 23),
         end_date=date(2026, 9, 28),
-        budget_usd=1000.0,
+        budget=1000.0,
+        currency="USD",
     )
 
     outbound_flight = {

@@ -37,5 +37,6 @@ def test_build_scenario_constraints():
     )
     assert constraints.destination_city == "Madrid"
     assert (constraints.end_date - constraints.start_date).days == 2
-    assert constraints.budget_usd > 0
+    assert constraints.budget > 0
+    assert constraints.currency == "USD"
     assert len(constraints.nodes) > 0  # Mandatory node injected

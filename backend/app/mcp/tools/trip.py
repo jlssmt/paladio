@@ -16,6 +16,7 @@ from app.db.models import (
 )
 from app.application.trip_editing.trip_service import TripService
 from app.application.trip_editing.validation import ItineraryValidator
+from app.domain.schemas.itinerary_document import read_trip_budget
 from app.mcp.context import get_user_context
 from app.mcp.audit import log_agent_action
 from app.mcp.schemas import ToolResult, TripOverviewData, TripIssuesData
@@ -75,15 +76,7 @@ async def get_trip_overview(trip_id: str, ctx: Context | None = None) -> ToolRes
     elif doc.metadata and isinstance(doc.metadata, dict):
         tz = doc.metadata.get("timezone") or "UTC"
 
-    curr = (
-        getattr(doc, "currency", None)
-        or (
-            (doc.metadata or {}).get("currency")
-            if isinstance(doc.metadata, dict)
-            else None
-        )
-        or "EUR"
-    )
+    curr = read_trip_budget(doc.travel_constraints)[1]
 
     overview = TripOverviewData(
         trip_id=trip.id,

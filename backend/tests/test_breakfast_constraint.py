@@ -90,7 +90,8 @@ def test_build_optimization_config_with_breakfast():
     constraints = TravelConstraints(
         origin_city="Madrid",
         destination_city="Paris",
-        budget_usd=1500,
+        budget=1500,
+        currency="USD",
         meals=[
             MealRequirement(
                 meal_type="BREAKFAST", start_time=time(8, 0), end_time=time(10, 0)
@@ -172,7 +173,8 @@ def test_build_trip_frame_includes_day1_and_final_day_breakfast():
         origin_city="Madrid",
         destination_city="Paris",
         duration_days=3,
-        budget_usd=1500,
+        budget=1500,
+        currency="USD",
         meals=[],
     )
     frame = build_trip_frame(constraints, city_center=(48.8566, 2.3522))

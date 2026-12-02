@@ -32,7 +32,8 @@ async def test_full_trip_generation():
     state = {
         "booking_text": booking_text,
         "manual_constraints": {
-            "budget_usd": 500.0,
+            "budget": 500.0,
+            "currency": "USD",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:30", "end_time": "14:00"},
                 {"meal_type": "DINNER", "start_time": "19:30", "end_time": "21:30"},

@@ -59,7 +59,8 @@ async def test_reactive_planning_generates_itinerary():
     state = {
         "booking_anchors": booking.model_dump(mode="json"),
         "manual_constraints": {
-            "budget_usd": 1500.0,
+            "budget": 1500.0,
+            "currency": "USD",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:00", "end_time": "14:00"},
                 {"meal_type": "DINNER", "start_time": "19:30", "end_time": "22:00"},
@@ -95,6 +96,6 @@ async def test_reactive_planning_generates_itinerary():
     assert result.get("validated_itinerary") is not None
     assert result["validated_itinerary"]["destination_city"] == "Paris"
     assert result["validated_itinerary"]["origin_city"] == "New York"
-    assert result["validated_itinerary"]["budget_usd"] == 1500.0
+    assert result["validated_itinerary"]["budget"] == 1500.0
     assert len(result["validated_itinerary"]["meals"]) == 2
     assert result.get("final_itinerary") is not None

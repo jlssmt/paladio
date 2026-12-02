@@ -354,7 +354,7 @@ def build_optimization_config(
 
     if max_budget is not None and max_budget > 0:
         budget_eur = max_budget
-    elif constraints.budget_usd and constraints.budget_usd > 0:
+    elif constraints.budget > 0:
         budget_eur = constraints.budget_in_eur(exchange_rate)
     else:
         budget_eur = 100000.0

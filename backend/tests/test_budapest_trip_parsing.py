@@ -35,7 +35,7 @@ async def test_assemble_constraints_anchors_for_known_destination():
             "destination_city": "Budapest",
             "start_date": "2026-10-23",
             "end_date": "2026-10-28",
-            "budget_usd": 1500,
+            "budget": 1500,
             "meals": ["LUNCH", "DINNER"],
         },
         "booking_anchors": mock_res["booking_anchors"].model_dump(mode="json"),

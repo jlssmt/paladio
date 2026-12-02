@@ -16,7 +16,8 @@ from app.schemas.itinerary import MealRequirement, TravelConstraints
 def mock_constraints():
     return TravelConstraints(
         destination="Rome",
-        budget_usd=1000.0,
+        budget=1000.0,
+        currency="USD",
         start_date="2026-08-18",
         end_date="2026-08-18",
         pace="balanced",

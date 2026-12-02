@@ -125,7 +125,7 @@ export function TripConfigView({ trip, onTripUpdated }: TripConfigViewProps) {
   const [notes, setNotes] = useState(itin.notes || '');
   const targetBudget = extractTripBudget(itin);
   const savedBudget = String(targetBudget?.amount ?? '');
-  const savedCurrency = targetBudget?.currency || travelConstraints.currency || itin.currency || 'EUR';
+  const savedCurrency = targetBudget?.currency || travelConstraints.currency || 'EUR';
   const [budget, setBudget] = useState(savedBudget);
   const [currency, setCurrency] = useState(savedCurrency);
   const [isCurrencyWheelOpen, setIsCurrencyWheelOpen] = useState(false);
@@ -460,7 +460,6 @@ export function TripConfigView({ trip, onTripUpdated }: TripConfigViewProps) {
         start_date: startDate,
         end_date: endDate,
         budget: budget ? Number(budget) : undefined,
-        budget_usd: budget ? Number(budget) : undefined,
         currency: currency,
         pace: pace,
         accommodation: hotelArea.trim() || undefined,
@@ -486,8 +485,6 @@ export function TripConfigView({ trip, onTripUpdated }: TripConfigViewProps) {
         notes: notes.trim(),
         photos: updatedPhotos,
         cover_photo: photoUrl.trim() || undefined,
-        budget: budget ? Number(budget) : undefined,
-        currency: currency,
         travel_constraints: updatedTravelConstraints,
         hotel: hotelArea.trim()
           ? {

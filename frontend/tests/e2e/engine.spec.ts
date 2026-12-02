@@ -550,9 +550,7 @@ test.describe('Engine Trip Preparation Cockpit', () => {
     expect(saved.description).toBe('Architectural walking tour');
     expect(String(saved.cover_photo || '')).toMatch(/^data:image\//);
     expect(saved.budget).toBe(0);
-    expect(saved.budget_usd).toBe(0);
     expect(savedConstraints.budget).toBe(0);
-    expect(savedConstraints.budget_usd).toBe(0);
     expect(saved.origin_iata).toBe('MAD');
     expect(saved.destination_iata).toBe('CDG');
     expect(saved.departure_hour).toBe('09:15');

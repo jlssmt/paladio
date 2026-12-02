@@ -51,7 +51,7 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
         - Calendar Dates & Duration: flight departures and hotel check-in/check-out
         - Booking Anchors: outbound_flight, return_flight, hotel
     - Manual user input (manual_constraints):
-        - Strict financial budget ($ USD)
+        - Strict financial budget in the trip currency
         - Meal requirements (lunch/dinner windows)
         - Specific POI nodes (optional)
     """
@@ -113,11 +113,11 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
                 end_date = _parse_date(booking.hotel.check_out_date)
 
     # 2. Integrate manual constraints (budget and meals are always entered manually)
-    raw_budget = manual.get("budget_usd", 0.0)
+    raw_budget = manual.get("budget", 0.0)
     try:
-        budget_usd = float(raw_budget)
+        budget = float(raw_budget)
     except (ValueError, TypeError):
-        budget_usd = 0.0
+        budget = 0.0
 
     raw_meals = manual.get("meals") or []
     meals: list[MealRequirement] = []
@@ -261,8 +261,8 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
     constraints = TravelConstraints(
         origin_city=origin_city,
         destination_city=destination_city,
-        budget_usd=budget_usd,
-        currency=manual.get("currency"),
+        budget=budget,
+        currency=manual.get("currency") or "EUR",
         pace=pace,
         start_date=start_date,
         end_date=end_date,
@@ -279,7 +279,7 @@ async def assemble_constraints_node(state: SwarmState) -> dict:
 
     logger.info(
         f"--- [PHASE: CONSTRAINTS] Assembled: Origin='{origin_city}', Destination='{destination_city}', "
-        f"Dates={start_date} to {end_date}, Budget={budget_usd} {constraints.budget_currency}, Meals={len(meals)} ---"
+        f"Dates={start_date} to {end_date}, Budget={budget} {constraints.budget_currency}, Meals={len(meals)} ---"
     )
 
     booking_dict = (

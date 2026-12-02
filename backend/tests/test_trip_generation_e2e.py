@@ -88,7 +88,7 @@ async def test_e2e_trip_generation_custom_env():
         destination_city=destination,
         duration_days=days,
         prompt=prompt,
-        budget_usd=budget,
+        budget=budget,
     )
 
     assert result["trip_id"] is not None
@@ -109,7 +109,7 @@ async def test_e2e_trip_generation_matrix(scenario: dict):
         destination_city=scenario["destination_city"],
         duration_days=scenario["days"],
         prompt=scenario["prompt"],
-        budget_usd=scenario["budget_usd"],
+        budget=scenario["budget"],
     )
 
     assert result["trip_id"] is not None

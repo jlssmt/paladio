@@ -46,7 +46,7 @@ TRIP_SCENARIOS = [
         "origin_city": "London",
         "destination_city": "Madrid",
         "prompt": "Visit the main cultural landmarks and museums. Visit el Prado. Love traditional tapas and relaxed cafes.",
-        "budget_usd": 600.0,
+        "budget": 600.0,
         "days": 2,
     },
     {
@@ -54,7 +54,7 @@ TRIP_SCENARIOS = [
         "origin_city": "Madrid",
         "destination_city": "Paris",
         "prompt": "Explore historic monuments, art museums, and authentic French bistros.",
-        "budget_usd": 1200.0,
+        "budget": 1200.0,
         "days": 3,
     },
     {
@@ -62,7 +62,7 @@ TRIP_SCENARIOS = [
         "origin_city": "Madrid",
         "destination_city": "Sevilla",
         "prompt": "Visit Alcazar, Cathedral, and enjoy tapas and flamenco.",
-        "budget_usd": 800.0,
+        "budget": 800.0,
         "days": 2,
     },
 ]
@@ -148,7 +148,7 @@ async def execute_frontend_trip_e2e(
     destination_city: str = "Sevilla",
     duration_days: int = 2,
     prompt: str = "Visit main cultural attractions, museums, and enjoy local tapas.",
-    budget_usd: float = 1000.0,
+    budget: float = 1000.0,
     meals: list[dict] | None = None,
     ws_url: str = DEFAULT_WS_URL,
     api_url: str = DEFAULT_API_URL,
@@ -173,7 +173,7 @@ async def execute_frontend_trip_e2e(
 
     log_step(
         "SETUP",
-        f"Trip request: {origin_city} -> {destination_city} ({duration_days} days: {start_date} to {end_date}, Budget: ${budget_usd:,.2f})",
+        f"Trip request: {origin_city} -> {destination_city} ({duration_days} days: {start_date} to {end_date}, Budget: {budget:,.2f} USD)",
     )
     log_step("SETUP", f'Prompt: "{prompt}"')
 
@@ -219,7 +219,8 @@ async def execute_frontend_trip_e2e(
         "origin_city": origin_city,
         "start_date": start_date,
         "end_date": end_date,
-        "budget_usd": budget_usd,
+        "budget": budget,
+        "currency": "USD",
         "auto_verify": True,
         "test_mode": True,
         "booking_anchors": {
@@ -233,7 +234,8 @@ async def execute_frontend_trip_e2e(
             "destination_city": destination_city,
             "start_date": start_date,
             "end_date": end_date,
-            "budget_usd": budget_usd,
+            "budget": budget,
+            "currency": "USD",
             "pace": "balanced",
             "flight_cost": 0,
             "tag_affinities": {"art_culture": 0.8, "food_culinary": 0.7},
@@ -400,7 +402,7 @@ def main():
                 destination_city=args.destination,
                 duration_days=args.days,
                 prompt=args.prompt,
-                budget_usd=args.budget,
+                budget=args.budget,
                 ws_url=args.ws_url,
                 api_url=args.api_url,
                 plan_mode=args.plan_mode,

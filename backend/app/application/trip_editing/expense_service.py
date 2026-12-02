@@ -505,9 +505,7 @@ class ExpenseService:
         # Include itinerary attraction/activity costs
         raw_itin = trip.itinerary_data or {}
         doc, _ = ItineraryDocument.from_dict(raw_itin)
-        budget, budget_currency = read_trip_budget(
-            doc.travel_constraints, doc.model_extra
-        )
+        budget, budget_currency = read_trip_budget(doc.travel_constraints)
         itinerary_poi_cost = 0.0
         for day in doc.days:
             for s in day.itinerary.path:

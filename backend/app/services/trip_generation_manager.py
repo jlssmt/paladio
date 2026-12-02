@@ -154,7 +154,7 @@ def _merge_itinerary_with_extras(
         if val:
             merged_constraints[key] = val
 
-    for num_key in ("budget", "budget_usd", "travelers"):
+    for num_key in ("budget", "travelers"):
         if extras.get(num_key) is not None:
             merged_constraints[num_key] = extras[num_key]
 

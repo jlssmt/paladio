@@ -1,17 +1,16 @@
 """Unit and integration tests for Phase 5b: Budget, Meals, Feasibility, and Pipeline."""
 
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from app.application.trip_editing.expense_service import ExpenseService
 from app.domain.entities.poi import Poi, PoiLocation
 from app.domain.interfaces.poi_repository import IPoiRepository
 from app.domain.schemas.itinerary_document import read_trip_budget
-from app.engine.budget import (
-    allocate_trip_budget,
-    convert_currency,
-    redistribute_budget_slack,
-)
+from app.engine.budget import allocate_trip_budget, redistribute_budget_slack
 from app.engine.candidate_pool import CandidatePoi, _poi_to_candidate
+from app.engine.currency import convert_currency
 from app.engine.day_assignment import AssignedDay
 from app.engine.feasibility import probe_mandatory_feasibility
 from app.engine.meals import select_daily_meal_candidates
@@ -52,7 +51,7 @@ def _make_candidate(
 
 
 @pytest.mark.parametrize(
-    ("currency", "expected_eur"), [("EUR", 2000.0), ("GBP", 2500.0), (None, 1800.0)]
+    ("currency", "expected_eur"), [("EUR", 2000.0), ("GBP", 2500.0), (None, 2000.0)]
 )
 def test_trip_budget_currency_used_by_planning(monkeypatch, currency, expected_eur):
     from app.engine import currency as fx
@@ -60,11 +59,11 @@ def test_trip_budget_currency_used_by_planning(monkeypatch, currency, expected_e
     monkeypatch.setattr(fx, "_RATES_CACHE", {})
     fx.set_cached_rates("USD", {"EUR": 0.9, "GBP": 0.72})
     constraints = TravelConstraints(
-        destination_city="Paris", budget_usd=2000.0, currency=currency, days=1
+        destination_city="Paris", budget=2000.0, currency=currency, days=1
     )
-    assert read_trip_budget(constraints.model_dump(), None) == (
+    assert read_trip_budget(constraints.model_dump()) == (
         2000.0,
-        currency or "USD",
+        currency or "EUR",
     )
     frame = build_trip_frame(constraints, city_center=(48.86, 2.35), fx_rate=0.9)
     assert frame.total_budget_eur == expected_eur
@@ -75,6 +74,42 @@ def test_trip_budget_currency_used_by_planning(monkeypatch, currency, expected_e
     assert allocated[0].daily_budget_eur == expected_eur
     config = build_optimization_config(constraints, 540, 1260, 0, 0, exchange_rate=0.9)
     assert config.max_budget == expected_eur
+
+
+@pytest.mark.asyncio
+async def test_budget_breakdown_reads_only_canonical_nested_budget():
+    trip = SimpleNamespace(
+        itinerary_data={
+            "days": [],
+            "travel_constraints": {
+                "budget": 100.0,
+                "currency": "EUR",
+                "budget_usd": 900.0,
+            },
+        }
+    )
+    expense = SimpleNamespace(amount=40.0, currency="EUR", category="food")
+
+    with (
+        patch(
+            "app.application.trip_editing.expense_service.assert_trip_access",
+            new_callable=AsyncMock,
+            return_value=trip,
+        ),
+        patch.object(
+            ExpenseService,
+            "list_expenses",
+            new=AsyncMock(return_value=[expense]),
+        ),
+    ):
+        breakdown = await ExpenseService.get_budget_breakdown(
+            "trip-1", None, AsyncMock(), "EUR"
+        )
+
+    assert breakdown["budget_limit"] == 100.0
+    assert breakdown["total_spent"] == 40.0
+    assert breakdown["remaining"] == 60.0
+    assert breakdown["categories"] == {"food": 40.0}
 
 
 def test_currency_conversion_and_budget_allocation():
@@ -116,11 +151,11 @@ def test_currency_conversion_and_budget_allocation():
         AssignedDay(day_index=1, weekday=1, pois=[sel3]),  # base ~30 + 25 = 55
     ]
 
-    allocated = allocate_trip_budget(days, total_budget_usd=200.0, exchange_rate=0.92)
+    allocated = allocate_trip_budget(days, total_budget_eur=184.0)
     assert len(allocated) == 2
     assert allocated[0].daily_budget_eur > 0
     assert allocated[1].daily_budget_eur > 0
-    # Total budget in EUR is 184.0, day 0 should receive slightly more than day 1
+    # 200 USD at 0.92 is 184 EUR; day 0 should receive slightly more than day 1
     assert allocated[0].daily_budget_eur >= allocated[1].daily_budget_eur
     assert (
         round(allocated[0].daily_budget_eur + allocated[1].daily_budget_eur, 1) == 184.0
@@ -309,7 +344,8 @@ async def test_run_itinerary_v2_pipeline_paris():
         city="Paris",
         days=2,
         pace=PacePreference.BALANCED,
-        budget_usd=300.0,
+        budget=300.0,
+        currency="USD",
     )
 
     result = await run_itinerary_v2_pipeline(

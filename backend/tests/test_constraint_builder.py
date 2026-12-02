@@ -43,7 +43,7 @@ async def test_assemble_constraints_from_tickets_and_manual():
     state = {
         "booking_anchors": booking.model_dump(mode="json"),
         "manual_constraints": {
-            "budget_usd": 2500.0,
+            "budget": 2500.0,
             "currency": "EUR",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:30", "end_time": "14:30"},
@@ -62,7 +62,7 @@ async def test_assemble_constraints_from_tickets_and_manual():
     assert validated["origin_city"] == "New York"
     assert validated["start_date"] == "2026-06-01"
     assert validated["end_date"] == "2026-06-05"
-    assert validated["budget_usd"] == 2500.0  # From manual input, not prompt
+    assert validated["budget"] == 2500.0  # From manual input, not prompt
     assert validated["currency"] == "EUR"
     assert len(validated["meals"]) == 2
     assert validated["meals"][0]["meal_type"] == "LUNCH"
@@ -79,7 +79,7 @@ async def test_assemble_constraints_no_tickets():
     state = {
         "booking_anchors": None,
         "manual_constraints": {
-            "budget_usd": 1500.0,
+            "budget": 1500.0,
         },
         "messages": [HumanMessage(content="Trip request")],
     }
@@ -92,7 +92,7 @@ async def test_assemble_constraints_no_tickets():
     assert validated["origin_city"] == "Unknown"
     assert validated["start_date"] is None
     assert validated["end_date"] is None
-    assert validated["budget_usd"] == 1500.0
+    assert validated["budget"] == 1500.0
     assert validated["booking_anchors"] is None
 
 
@@ -123,7 +123,7 @@ async def test_destination_city_strictly_from_hotel():
     state = {
         "booking_anchors": booking.model_dump(mode="json"),
         "manual_constraints": {
-            "budget_usd": 1800.0,
+            "budget": 1800.0,
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "13:00", "end_time": "15:00"},
                 {"meal_type": "DINNER", "start_time": "20:30", "end_time": "23:00"},
@@ -173,7 +173,7 @@ async def test_assemble_constraints_reanchors_on_destination_mismatch():
             "destination_city": "Madrid",
             "start_date": "2026-10-11",
             "end_date": "2026-10-16",
-            "budget_usd": 1500.0,
+            "budget": 1500.0,
         },
         "messages": [],
     }

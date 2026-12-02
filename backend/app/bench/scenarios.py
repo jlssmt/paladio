@@ -119,7 +119,8 @@ def build_scenario_constraints(
     return TravelConstraints(
         origin_city="New York",
         destination_city=city,
-        budget_usd=budget,
+        budget=budget,
+        currency="USD",
         flight_cost=0.0,
         start_date=base_date,
         end_date=end_d,

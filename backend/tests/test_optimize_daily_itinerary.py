@@ -12,7 +12,8 @@ def sample_constraints():
         destination_city="Paris",
         start_date=date(2026, 1, 1),
         end_date=date(2026, 1, 2),
-        budget_usd=1000.0,
+        budget=1000.0,
+        currency="USD",
         nodes=[NodeConstraint(poi_id="Louvre")],
     )
 
@@ -204,7 +205,8 @@ async def test_generated_itinerary_respects_airport_times_and_hotel_checkin_chec
         destination_city="Paris",
         start_date=date(2026, 12, 1),
         end_date=date(2026, 12, 3),
-        budget_usd=1500.0,
+        budget=1500.0,
+        currency="USD",
         nodes=[NodeConstraint(poi_id="Louvre")],
         booking_anchors=BookingAnchors(
             outbound_flight=FlightSegment(
@@ -291,7 +293,8 @@ async def test_solve_day_never_returns_empty_path_under_tight_deadlines(
         destination_city="Paris",
         start_date=date(2026, 12, 1),
         end_date=date(2026, 12, 3),
-        budget_usd=1500.0,
+        budget=1500.0,
+        currency="USD",
         booking_anchors=BookingAnchors(
             outbound_flight=FlightSegment(
                 origin_iata="MAD",

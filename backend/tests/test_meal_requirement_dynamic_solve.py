@@ -159,7 +159,8 @@ async def test_optimize_daily_itinerary_dynamic_sevilla():
         destination_city="Sevilla",
         start_date=date(2026, 6, 1),
         end_date=date(2026, 6, 2),
-        budget_usd=1000.0,
+        budget=1000.0,
+        currency="USD",
         meals=[
             MealRequirement(
                 meal_type="BREAKFAST", start_time=time(8, 0), end_time=time(10, 0)

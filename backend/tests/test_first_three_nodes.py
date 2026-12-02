@@ -41,7 +41,8 @@ async def test_post_parser_nodes_pipeline(monkeypatch):
         "booking_anchors": None,
         "manual_constraints": {
             "test_mode": True,
-            "budget_usd": 3000.0,
+            "budget": 3000.0,
+            "currency": "USD",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:30", "end_time": "14:30"},
                 {"meal_type": "DINNER", "start_time": "20:00", "end_time": "22:30"},
@@ -101,7 +102,7 @@ async def test_post_parser_nodes_pipeline(monkeypatch):
     assert constraints.origin_city == "New York"
     assert constraints.start_date == start_dt
     assert constraints.end_date == end_dt
-    assert constraints.budget_usd == 3000.0
+    assert constraints.budget == 3000.0
     assert len(constraints.meals) == 2
 
 
@@ -115,7 +116,8 @@ async def test_guardrails_hard_errors():
         "origin_city": "New York",
         "start_date": future_start.isoformat(),
         "end_date": future_end.isoformat(),
-        "budget_usd": 1500.0,
+        "budget": 1500.0,
+        "currency": "USD",
         "meals": [
             {"meal_type": "LUNCH", "start_time": "12:00", "end_time": "14:00"},
             {"meal_type": "DINNER", "start_time": "20:00", "end_time": "22:00"},
@@ -204,7 +206,8 @@ async def test_subgraph_execution(monkeypatch):
         "booking_text": f"Flight from MAD to FCO on {future_start}. Return {future_end}. Hotel Hassler in Rome.",
         "manual_constraints": {
             "test_mode": True,
-            "budget_usd": 2000.0,
+            "budget": 2000.0,
+            "currency": "USD",
             "meals": [
                 {"meal_type": "LUNCH", "start_time": "12:00", "end_time": "14:00"},
                 {"meal_type": "DINNER", "start_time": "19:30", "end_time": "22:00"},
@@ -222,5 +225,5 @@ async def test_subgraph_execution(monkeypatch):
 
     assert constraints.destination_city == "Rome"
     assert constraints.origin_city == "Madrid"
-    assert constraints.budget_usd == 2000.0
+    assert constraints.budget == 2000.0
     assert len(constraints.meals) == 2

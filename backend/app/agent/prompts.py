@@ -4,7 +4,7 @@ from typing import Any
 
 from app.application.trip_editing.schemas import ChangeWarning
 from app.db.models import TripModel
-from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.domain.schemas.itinerary_document import ItineraryDocument, read_trip_budget
 
 SYSTEM_PROMPT = """You are Paladio Trip Agent, an expert tactical itinerary co-pilot.
 Your mission is to assist travelers in planning, adjusting, optimizing, and organizing their trips with mathematical precision.
@@ -50,6 +50,7 @@ def build_trip_digest(
     trip: TripModel,
     issues: list[ChangeWarning] | None = None,
     expenses_total: float = 0.0,
+    expenses_currency: str | None = None,
     ui_context: dict[str, Any] | None = None,
 ) -> str:
     """
@@ -125,13 +126,8 @@ def build_trip_digest(
 
     # Budget
     currency = (
-        getattr(doc, "currency", None)
-        or (
-            (doc.metadata or {}).get("currency")
-            if isinstance(doc.metadata, dict)
-            else None
-        )
-        or "EUR"
+        expenses_currency
+        or read_trip_budget(getattr(doc, "travel_constraints", None))[1]
     )
     lines.append(f"Expenses logged: {expenses_total:.2f} {currency}")
 

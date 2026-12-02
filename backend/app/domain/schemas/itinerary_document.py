@@ -3,34 +3,27 @@ from __future__ import annotations
 import uuid
 from math import isfinite
 from typing import Any, Optional
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def read_trip_budget(
-    constraints: dict[str, Any] | None, itinerary: dict[str, Any] | None
+    constraints: dict[str, Any] | None,
 ) -> tuple[float | None, str]:
-    """Read the native target budget, with USD as the fallback for the old USD field."""
+    """Read the canonical nested travel budget and its currency."""
     constraints = constraints or {}
-    itinerary = itinerary or {}
-    raw_amount = constraints.get("budget_usd")
-    default_currency = "USD" if raw_amount is not None else "EUR"
-    if raw_amount is None:
-        raw_amount = constraints.get("budget")
-    if raw_amount is None:
-        raw_amount = itinerary.get("budget")
+    raw_amount = constraints.get("budget")
     try:
         amount = float(raw_amount) if raw_amount is not None else None
     except (TypeError, ValueError):
         amount = None
     if amount is not None and not isfinite(amount):
         amount = None
-    currency = next(
-        (
-            code.strip().upper()
-            for code in (constraints.get("currency"), itinerary.get("currency"))
-            if isinstance(code, str) and code.strip()
-        ),
-        default_currency,
+    raw_currency = constraints.get("currency")
+    currency = (
+        raw_currency.strip().upper()
+        if isinstance(raw_currency, str) and raw_currency.strip()
+        else "EUR"
     )
     return amount, currency
 

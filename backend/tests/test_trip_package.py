@@ -53,7 +53,7 @@ def sample_trip_models():
                 }
             ],
             "routes": [{"mode": "transit", "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"}],
-            "travel_constraints": {"pace": "balanced", "budget_usd": 1500.0},
+            "travel_constraints": {"pace": "balanced", "budget": 1500.0},
         },
     )
 

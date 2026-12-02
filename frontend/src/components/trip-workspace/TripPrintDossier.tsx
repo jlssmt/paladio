@@ -159,7 +159,7 @@ export function TripPrintDossier({ trip }: TripPrintDossierProps) {
   const totalCost = extractTotalCost(itineraryData);
   const targetBudget = extractTripBudget(itineraryData);
   const allocatedBudget = targetBudget?.amount ?? null;
-  const currency = targetBudget?.currency || travelConstraints.currency || itineraryData.currency || 'EUR';
+  const currency = targetBudget?.currency || travelConstraints.currency || 'EUR';
   const needsRates = currency !== 'EUR' || expenses.some((expense) => (expense.currency || 'EUR') !== currency);
 
   useEffect(() => {

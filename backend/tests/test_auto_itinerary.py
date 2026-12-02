@@ -36,7 +36,8 @@ def generate_mock_constraints_with_real_locations(
     return TravelConstraints(
         origin_city="New York",
         destination_city=city,
-        budget_usd=budget,
+        budget=budget,
+        currency="USD",
         start_date=start_d,
         end_date=end_d,
         booking_anchors=BookingAnchors(

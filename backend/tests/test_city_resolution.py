@@ -93,7 +93,7 @@ async def test_constraint_builder_destination_city_from_iata():
             ),
             hotel=None,
         ),
-        "manual_constraints": {"budget_usd": 1500.0},
+        "manual_constraints": {"budget": 1500.0},
     }
 
     res = await assemble_constraints_node(state)

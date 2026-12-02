@@ -21,8 +21,8 @@ def _extract_missing_fields(constraints: TravelConstraints) -> list[str]:
     ):
         missing.append("destination_city")
 
-    if not constraints.budget_usd or constraints.budget_usd <= 0:
-        missing.append("budget_usd")
+    if not constraints.budget or constraints.budget <= 0:
+        missing.append("budget")
 
     if not constraints.start_date:
         missing.append("start_date")
@@ -126,9 +126,9 @@ async def verify_constraints_node(state: SwarmState) -> dict:
 
         valid_keys = set(TravelConstraints.model_fields.keys())
         if isinstance(raw_answers, dict):
-            if "budget_usd" in raw_answers:
+            if "budget" in raw_answers:
                 try:
-                    raw_answers["budget_usd"] = float(raw_answers["budget_usd"])
+                    raw_answers["budget"] = float(raw_answers["budget"])
                 except (ValueError, TypeError):
                     pass
 

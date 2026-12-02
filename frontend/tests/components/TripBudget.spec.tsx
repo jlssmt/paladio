@@ -7,9 +7,10 @@ import { AuthProvider } from '../../src/contexts/AuthContext';
 const rates = { EUR: 1, USD: 1.25, GBP: 0.8 };
 
 for (const [label, itinerary, expectedEur, expectedCurrency] of [
-  ['EUR trip', { travel_constraints: { budget_usd: 2000, currency: 'EUR' } }, '2,000€', 'EUR'],
-  ['GBP trip', { travel_constraints: { budget_usd: 2000 }, currency: 'GBP' }, '2,500€', 'GBP'],
-  ['legacy USD trip', { travel_constraints: { budget_usd: 2000 } }, '1,600€', 'USD'],
+  ['EUR trip', { travel_constraints: { budget: 2000, currency: 'EUR' } }, '2,000€', 'EUR'],
+  ['GBP trip', { travel_constraints: { budget: 2000, currency: 'GBP' } }, '2,500€', 'GBP'],
+  ['USD trip', { travel_constraints: { budget: 2000, currency: 'USD' } }, '1,600€', 'USD'],
+  ['default EUR trip', { travel_constraints: { budget: 2000 } }, '2,000€', 'EUR'],
 ] as const) {
   test(`${label} uses its stored currency in Costs and the print dossier`, async ({ mount, page }) => {
     const trip = {

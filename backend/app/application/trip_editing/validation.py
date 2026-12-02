@@ -47,9 +47,7 @@ class ItineraryValidator:
         warnings: list[ChangeWarning] = []
 
         total_cost = 0.0
-        budget, budget_currency = read_trip_budget(
-            doc.travel_constraints, doc.model_extra
-        )
+        budget, budget_currency = read_trip_budget(doc.travel_constraints)
 
         # 1. Day-level and Stop-level validation
         for day_plan in doc.days:
