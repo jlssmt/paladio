@@ -1,4 +1,7 @@
 import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -120,6 +123,88 @@ async def test_participant_service_last_participant_guard(db_session: AsyncSessi
     with pytest.raises(HTTPException) as exc2:
         await ParticipantService.remove_participant(trip_id, p2.id, None, db_session)
     assert exc2.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_expense_update_to_requester_only_after_add():
+    """Add, then narrow the split to the requester; exclude one of three."""
+    participants = [
+        SimpleNamespace(id="p_me"),
+        SimpleNamespace(id="p_alice"),
+        SimpleNamespace(id="p_sam"),
+    ]
+
+    class Result:
+        def __init__(self, scalar=None, items=None):
+            self.scalar = scalar
+            self.items = items or []
+
+        def scalar_one_or_none(self):
+            return self.scalar
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self.items
+
+    def session_with(*results):
+        session = AsyncMock()
+        session.add = MagicMock()
+        session.execute.side_effect = list(results)
+        return session
+
+    trip = SimpleNamespace(id="trip_1", user_id=None)
+    add_session = session_with(
+        Result(scalar=trip),
+        Result(scalar=participants[0]),
+        Result(items=participants),
+    )
+    created = await ExpenseService.add_expense(
+        trip_id="trip_1",
+        payer_id="p_me",
+        amount=1064.0,
+        description="Grab airport to hotel",
+        user=None,
+        session=add_session,
+        currency="THB",
+    )
+    assert len(created.splits) == 3
+
+    update_session = session_with(
+        Result(scalar=trip),
+        Result(scalar=created),
+        Result(items=participants),
+    )
+    updated = await ExpenseService.update_expense(
+        trip_id="trip_1",
+        expense_id=created.id,
+        user=None,
+        session=update_session,
+        excluded_participant_ids=["p_alice", "p_sam"],
+    )
+    assert updated.splits == [{"participant_id": "p_me", "amount": 1064.0}]
+
+    subset_session = session_with(
+        Result(scalar=trip),
+        Result(scalar=participants[0]),
+        Result(items=participants),
+    )
+    subset = await ExpenseService.add_expense(
+        trip_id="trip_1",
+        payer_id="p_me",
+        amount=1064.0,
+        description="Grab for me and Alice",
+        user=None,
+        session=subset_session,
+        currency="THB",
+        excluded_participant_ids=["p_sam"],
+    )
+    assert {split["participant_id"] for split in subset.splits} == {
+        "p_me",
+        "p_alice",
+    }
+    assert {split["amount"] for split in subset.splits} == {532.0}
 
 
 @pytest.mark.asyncio

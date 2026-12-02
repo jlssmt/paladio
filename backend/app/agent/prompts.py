@@ -53,6 +53,7 @@ def build_trip_digest(
     expenses_total: float = 0.0,
     expenses_currency: str | None = None,
     ui_context: dict[str, Any] | None = None,
+    requester: Any | None = None,
 ) -> str:
     """
     Builds a token-efficient compact digest of the trip state and active UI selection
@@ -72,6 +73,10 @@ def build_trip_digest(
         f"Trip: {trip_title} (ID: {trip.id}, Revision: {trip.revision or 0})",
         f"Destination: {trip.destination} | Dates: {trip.start_date or 'TBD'} to {trip.end_date or 'TBD'}",
     ]
+    if requester is not None:
+        lines.append(
+            f"You are speaking with participant {requester.name} (id: {requester.id})."
+        )
 
     # UI Context
     if ui_context:

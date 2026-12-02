@@ -688,7 +688,10 @@ async def test_trip_agent_runner_omits_parallel_tool_calls_for_google_model():
     fake_user = SimpleNamespace(id="user-1")
     fake_trip = SimpleNamespace(destination="Tokyo")
     fake_doc = SimpleNamespace()
-    fake_session = MagicMock()
+    fake_session = AsyncMock()
+    requester_result = MagicMock()
+    requester_result.scalars.return_value.first.return_value = None
+    fake_session.execute.return_value = requester_result
 
     with (
         patch("app.agent.runner.acquire_turn_lock", AsyncMock(return_value=True)),

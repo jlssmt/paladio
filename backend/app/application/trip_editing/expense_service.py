@@ -231,6 +231,7 @@ class ExpenseService:
         split_type: Optional[str] = None,
         splits: Optional[list[dict[str, Any]]] = None,
         expense_date: Optional[str] = None,
+        excluded_participant_ids: Optional[list[str]] = None,
     ) -> TripExpenseModel:
         await assert_trip_access(user, trip_id, TripAccessLevel.EDITOR, session)
 
@@ -275,7 +276,11 @@ class ExpenseService:
 
         if splits is not None:
             expense.splits = splits
-        elif amount is not None or split_type is not None:
+        elif (
+            amount is not None
+            or split_type is not None
+            or excluded_participant_ids is not None
+        ):
             parts_res = await session.execute(
                 select(TripParticipantModel).where(
                     TripParticipantModel.trip_id == trip_id
@@ -288,6 +293,7 @@ class ExpenseService:
                 payer_id=expense.payer_id,
                 participants=all_participants,
                 raw_splits=None,
+                excluded_participant_ids=excluded_participant_ids,
             )
 
         session.add(expense)

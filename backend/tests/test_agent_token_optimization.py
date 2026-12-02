@@ -3,17 +3,30 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from app.agent.prompts import build_trip_digest
-from app.agent.runner import TripAgentRunner, _sum_expenses_in_currency
+from app.agent.runner import (
+    TripAgentRunner,
+    _carryover_domains,
+    _sum_expenses_in_currency,
+)
 from app.agent.toolsets import (
     CORE_TOOLS,
     detect_domain_toolsets,
     get_allowed_tool_names,
+    get_domains_for_tools,
 )
 from app.domain.schemas.itinerary_document import ItineraryDocument
 from app.engine import currency as fx
 from app.mcp.tools.pois import _extract_poi_items
 from app.services.llm_service import LLMConfig, LLMService
 from pydantic_ai.models.test import TestModel
+
+
+def _session_without_requester() -> AsyncMock:
+    session = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    session.execute.return_value = result
+    return session
 
 
 def test_agent_expense_total_uses_canonical_trip_currency(monkeypatch):
@@ -60,6 +73,53 @@ def test_detect_domain_toolsets_does_not_overactivate_on_dining():
     assert allowed == set(CORE_TOOLS)
     assert len(allowed) == len(CORE_TOOLS)
     assert len(allowed) <= 22
+
+
+def test_trip_digest_identifies_requesting_participant():
+    """The model can resolve 'me/mich' to the linked participant id."""
+    doc = ItineraryDocument(days=[], travel_constraints={"currency": "EUR"})
+    trip = SimpleNamespace(
+        id="trip-1",
+        title="Bangkok",
+        destination="Bangkok",
+        start_date="2026-12-01",
+        end_date="2026-12-05",
+        revision=0,
+        itinerary_data={},
+    )
+
+    digest = build_trip_digest(
+        doc=doc,
+        trip=trip,
+        requester=SimpleNamespace(id="part_me", name="Alice"),
+    )
+
+    assert "You are speaking with participant Alice (id: part_me)." in digest
+
+
+def test_detect_domain_toolsets_routes_german_expense_message():
+    """Verifies German expense wording routes to the expenses toolset."""
+    prompt = (
+        "Kannst du auch Ausgaben bearbeiten? "
+        "Grab vom Flughafen zum Hotel hat 1064 THB gekostet"
+    )
+    domains = detect_domain_toolsets(prompt)
+    assert "expenses" in domains
+    assert "add_expense" in get_allowed_tool_names(domains)
+
+
+def test_domain_carryover_drops_after_unused_turn():
+    """A domain carries one turn and is dropped if that turn did not use it."""
+    used = {"metadata": {"active_domains": ["expenses"]}}
+    unused = {
+        "metadata": {
+            "active_domains": sorted(get_domains_for_tools(["get_trip_overview"]))
+        }
+    }
+
+    assert _carryover_domains([used]) == {"expenses"}
+    assert _carryover_domains([used, unused]) == set()
+    assert get_domains_for_tools(["add_expense"]) == {"expenses"}
 
 
 def test_poi_extraction_compacts_payload():
@@ -140,7 +200,7 @@ async def test_agent_runner_configures_model_settings(monkeypatch, ollama_cloud)
     mock_doc.days = []
     mock_doc.currency = "EUR"
 
-    mock_session = AsyncMock()
+    mock_session = _session_without_requester()
 
     with (
         patch("app.agent.runner.acquire_turn_lock", return_value=True),
@@ -232,7 +292,7 @@ async def test_agent_runner_configures_extra_body_for_ollama():
     mock_doc.days = []
     mock_doc.currency = "EUR"
 
-    mock_session = AsyncMock()
+    mock_session = _session_without_requester()
 
     with (
         patch("app.agent.runner.acquire_turn_lock", return_value=True),
@@ -293,7 +353,7 @@ async def test_agent_runner_handles_rate_limit_error():
     mock_doc.days = []
     mock_doc.currency = "EUR"
 
-    mock_session = AsyncMock()
+    mock_session = _session_without_requester()
 
     with (
         patch("app.agent.runner.acquire_turn_lock", return_value=True),

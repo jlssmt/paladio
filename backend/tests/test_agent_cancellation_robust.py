@@ -10,6 +10,14 @@ from app.services.hardware_service import HardwareService
 from app.services.llm_service import LLMService
 
 
+def _session_without_requester() -> AsyncMock:
+    session = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    session.execute.return_value = result
+    return session
+
+
 @pytest.mark.asyncio
 async def test_runner_cancels_worker_task_mid_stream():
     """
@@ -29,7 +37,7 @@ async def test_runner_cancels_worker_task_mid_stream():
     mock_trip = MagicMock()
     mock_trip.destination = "Tokyo"
     mock_doc = MagicMock()
-    mock_session = AsyncMock()
+    mock_session = _session_without_requester()
 
     class StreamingModelStub:
         """Simulates an LLM streaming tokens with small delay."""
@@ -110,7 +118,7 @@ async def test_runner_low_memory_protection():
     )
     trip_id = "trip_mem_123"
     runner = TripAgentRunner(model=MagicMock())
-    mock_session = AsyncMock()
+    mock_session = _session_without_requester()
 
     with patch.object(
         HardwareService,

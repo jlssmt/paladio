@@ -35,6 +35,7 @@ DOMAIN_TOOLSETS: dict[str, list[str]] = {
         "get_budget_breakdown",
         "get_settlement",
         "convert_currency",
+        "list_participants",
     ],
     "tickets": [
         "list_tickets",
@@ -136,6 +137,20 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "settlement",
         "money",
         "convert",
+        "ausgabe",
+        "ausgaben",
+        "kosten",
+        "kostet",
+        "gekostet",
+        "bezahlt",
+        "zahlen",
+        "rechnung",
+        "beleg",
+        "quittung",
+        "währung",
+        "umrechnen",
+        "abrechnung",
+        "ausgleichen",
     ],
     "tickets": [
         "ticket",
@@ -258,6 +273,16 @@ def detect_domain_toolsets(prompt: str) -> set[str]:
                 break
 
     return active_sets
+
+
+def get_domains_for_tools(tool_names: list[str] | set[str]) -> set[str]:
+    """Maps called tool names back to their domain toolsets."""
+    called = set(tool_names)
+    return {
+        domain
+        for domain, tools in DOMAIN_TOOLSETS.items()
+        if called.intersection(tools)
+    }
 
 
 def get_allowed_tool_names(additional_toolsets: set[str] | None = None) -> set[str]:

@@ -12,6 +12,7 @@ TOOLSETS: dict[str, list[str]] = {
         "get_budget_breakdown",
         "get_settlement",
         "convert_currency",
+        "list_participants",
     ],
     "tickets": [
         "list_tickets",

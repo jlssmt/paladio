@@ -1,10 +1,13 @@
 """Trip expenses, budget, and settlement MCP tools."""
 
+from datetime import date
 from typing import Any
 from mcp.server.fastmcp import Context
+from sqlalchemy import select
 
 from app.core.access import TripAccessLevel
 from app.application.trip_editing.expense_service import ExpenseService
+from app.db.models import TripParticipantModel
 from app.mcp.context import get_user_context
 from app.mcp.audit import log_agent_action
 from app.mcp.schemas import ToolResult
@@ -13,6 +16,22 @@ from app.engine.currency import (
     fetch_live_rates,
     convert_currency as engine_convert_currency,
 )
+
+
+def _normalize_expense_date(value: str | None) -> str | None:
+    """Validates an optional ISO expense date, raising ValueError when invalid."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        parsed = None
+    if parsed is None or parsed.isoformat() != value:
+        raise ValueError("expense_date must be an ISO date in YYYY-MM-DD format.")
+    return value
 
 
 def _serialize_expense(e: Any) -> dict[str, Any]:
@@ -75,20 +94,60 @@ async def list_expenses(
 
 async def add_expense(
     trip_id: str,
-    payer_id: str,
     amount: float,
     description: str,
+    payer_id: str | None = None,
     currency: str = "EUR",
     category: str = "other",
     split_type: str = "equal",  # 'equal', 'percentage', 'custom', 'exclude-participant'
     splits: list[dict[str, Any]] | None = None,
     excluded_participant_ids: list[str] | None = None,
     notes: str | None = None,
+    expense_date: str | None = None,
     ctx: Context | None = None,
 ) -> ToolResult:
-    """Records a new trip expense and calculates individual participant cost shares."""
+    """
+    Records a new trip expense and calculates individual participant cost shares.
+
+    payer_id defaults to the trip participant linked to the requesting user;
+    pass another participant's id when someone else paid. expense_date accepts
+    an ISO date (YYYY-MM-DD) and defaults to today.
+    """
     u_ctx = await get_user_context(ctx)
     await u_ctx.check_access(trip_id, TripAccessLevel.EDIT)
+
+    try:
+        expense_date = _normalize_expense_date(expense_date)
+    except ValueError as e:
+        return ToolResult(ok=False, summary=str(e), error=str(e))
+
+    payer_id = (payer_id or "").strip() or None
+    if payer_id is None:
+        if u_ctx.user is None:
+            return ToolResult(
+                ok=False,
+                summary="Could not determine who paid.",
+                error="Ask which traveler paid and pass their payer_id.",
+            )
+        result = await u_ctx.session.execute(
+            select(TripParticipantModel)
+            .where(
+                TripParticipantModel.trip_id == trip_id,
+                TripParticipantModel.user_id == u_ctx.user.id,
+            )
+            .limit(1)
+        )
+        participant = result.scalars().first()
+        if participant is None:
+            return ToolResult(
+                ok=False,
+                summary="Could not determine who paid.",
+                error=(
+                    "No participant is linked to your account. "
+                    "Ask which traveler paid and pass their payer_id."
+                ),
+            )
+        payer_id = participant.id
 
     expense = await ExpenseService.add_expense(
         trip_id=trip_id,
@@ -103,6 +162,7 @@ async def add_expense(
         splits=splits,
         excluded_participant_ids=excluded_participant_ids,
         notes=notes,
+        expense_date=expense_date,
     )
 
     await log_agent_action(
@@ -128,11 +188,25 @@ async def update_expense(
     description: str | None = None,
     category: str | None = None,
     notes: str | None = None,
+    expense_date: str | None = None,
+    split_type: str | None = None,
+    splits: list[dict[str, Any]] | None = None,
+    excluded_participant_ids: list[str] | None = None,
     ctx: Context | None = None,
 ) -> ToolResult:
-    """Updates properties of an existing trip expense."""
+    """
+    Updates properties of an existing trip expense.
+
+    expense_date accepts an ISO date (YYYY-MM-DD). split_type, splits, and
+    excluded_participant_ids change who shares the expense.
+    """
     u_ctx = await get_user_context(ctx)
     await u_ctx.check_access(trip_id, TripAccessLevel.EDIT)
+
+    try:
+        expense_date = _normalize_expense_date(expense_date)
+    except ValueError as e:
+        return ToolResult(ok=False, summary=str(e), error=str(e))
 
     updated = await ExpenseService.update_expense(
         trip_id=trip_id,
@@ -143,6 +217,10 @@ async def update_expense(
         description=description,
         category=category,
         notes=notes,
+        expense_date=expense_date,
+        split_type=split_type,
+        splits=splits,
+        excluded_participant_ids=excluded_participant_ids,
     )
 
     await log_agent_action(
