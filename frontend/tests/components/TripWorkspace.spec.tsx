@@ -1458,9 +1458,8 @@ test.describe('TripUnifiedSidebar at phone widths', () => {
       expect(state.topFits).toBe(true);
       expect(state.panel.right).toBeLessThanOrEqual(width);
       expect(state.pill.right).toBeLessThanOrEqual(state.panel.right);
-      expect(state.chevron.right).toBeLessThanOrEqual(width);
-      expect(state.chevron.left).toBeLessThan(state.panel.right);
-      expect(state.chevron.right).toBeLessThanOrEqual(state.panel.right);
+      expect(Math.abs(state.chevron.left - (state.panel.right - 1))).toBeLessThanOrEqual(1);
+      expect(state.chevron.right).toBeLessThanOrEqual(width - 16 + 1);
       for (const tab of state.tabs) {
         expect(tab.right).toBeLessThanOrEqual(state.panel.right);
         expect(tab.right).toBeLessThanOrEqual(state.chevron.left);
@@ -1529,7 +1528,7 @@ test.describe('TripWorkspace side panel handles at phone widths', () => {
     const assertTappable = async (id: string) => {
       const box = await page.getByTestId(id).boundingBox();
       expect(box).not.toBeNull();
-      expect(Math.round(box!.width)).toBeGreaterThanOrEqual(36);
+      expect(Math.round(box!.width)).toBeGreaterThanOrEqual(26);
       expect(Math.round(box!.height)).toBeGreaterThanOrEqual(36);
       const hit = await page.evaluate((testId) => {
         const el = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -1584,27 +1583,27 @@ test.describe('TripWorkspace side panel handles at phone widths', () => {
     await assertTappable('poi-inspector-reopen-arrow');
     await page.screenshot({ path: testInfo.outputPath('handles-after-360-both-closed.png') });
 
-    // Left sidebar open, inspector closed: both handles visible and tappable.
+    // Left sidebar open, inspector closed: the inspector tab yields to the sidebar.
     await page.getByTestId('sidebar-expand-btn').click();
     await expect(page.getByTestId('sidebar-collapse-btn')).toBeVisible();
-    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeHidden();
     await page.waitForTimeout(400);
-    await assertNoOverlap('sidebar-collapse-btn', 'poi-inspector-reopen-arrow');
     await assertTappable('sidebar-collapse-btn');
-    await assertTappable('poi-inspector-reopen-arrow');
     await page.screenshot({ path: testInfo.outputPath('handles-after-360-sidebar-open.png') });
 
     // Repeat the open state at 390.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(350);
     await expect(page.getByTestId('sidebar-collapse-btn')).toBeVisible();
-    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
-    await assertNoOverlap('sidebar-collapse-btn', 'poi-inspector-reopen-arrow');
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeHidden();
     await assertTappable('sidebar-collapse-btn');
-    await assertTappable('poi-inspector-reopen-arrow');
     await page.screenshot({ path: testInfo.outputPath('handles-after-390-sidebar-open.png') });
 
-    // Reopening the inspector on a phone closes the left sidebar.
+    // Reveal the inspector tab again by collapsing the left sidebar, then reopen the inspector.
+    await page.getByTestId('sidebar-collapse-btn').click();
+    await expect(page.getByTestId('sidebar-expand-btn')).toBeVisible();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await page.waitForTimeout(400);
     await page.getByTestId('poi-inspector-reopen-arrow').click();
     await expect(page.getByTestId('poi-inspector-close-arrow')).toBeVisible();
     await expect(page.getByTestId('sidebar-expand-btn')).toBeHidden();

@@ -1186,6 +1186,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
             <div
               className={`paladio-drawer-panel ${styles.inspectorDrawer}`}
               data-open={isInspectorOpen}
+              data-sidebar-open={isSidebarOpen}
               style={{
                 position: 'absolute',
                 top: '16px',

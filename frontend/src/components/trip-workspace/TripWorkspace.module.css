@@ -11,3 +11,10 @@
   height: 42px;
   flex-shrink: 0;
 }
+
+@media (max-width: 640px) {
+  /* Phones show one side panel at a time; hide the inspector tab while the left panel is open. */
+  .inspectorDrawer[data-sidebar-open="true"]:not([data-open="true"]) {
+    visibility: hidden;
+  }
+}
