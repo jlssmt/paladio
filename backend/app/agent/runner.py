@@ -14,6 +14,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tool_manager import ToolManager
 from pydantic_ai.mcp import MCPToolset
 from sqlalchemy import select
 from app.services.llm_service import LLMService
@@ -464,18 +465,24 @@ class TripAgentRunner:
                     if cancel_event and cancel_event.is_set():
                         raise asyncio.CancelledError("Turn cancelled by user.")
                     accumulated_text = ""
-                    async with agent.run_stream(composed_prompt) as stream_res:
-                        async for chunk in stream_res.stream_text(delta=True):
-                            if cancel_event and cancel_event.is_set():
-                                raise asyncio.CancelledError("Turn cancelled by user.")
-                            accumulated_text += chunk
-                            await event_queue.put(
-                                AgentServerEvent(
-                                    event="token",
-                                    turn_id=turn_id,
-                                    token=chunk,
+                    # parallel_tool_calls=False is only a provider hint; some providers
+                    # still return several calls, and all tools share the turn's
+                    # single AsyncSession, so tools must run one at a time.
+                    with ToolManager.parallel_execution_mode("sequential"):
+                        async with agent.run_stream(composed_prompt) as stream_res:
+                            async for chunk in stream_res.stream_text(delta=True):
+                                if cancel_event and cancel_event.is_set():
+                                    raise asyncio.CancelledError(
+                                        "Turn cancelled by user."
+                                    )
+                                accumulated_text += chunk
+                                await event_queue.put(
+                                    AgentServerEvent(
+                                        event="token",
+                                        turn_id=turn_id,
+                                        token=chunk,
+                                    )
                                 )
-                            )
                     return accumulated_text
 
             worker_task = asyncio.create_task(_agent_worker())
