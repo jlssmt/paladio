@@ -3698,6 +3698,7 @@ export function TripUnifiedSidebar({
                           )}
 
                           {path.map((scheduledPoi: ScheduledPoi, poiIdx: number) => {
+                            if (syntheticHotelAnchors && poiIdx === path.length - 1) return null;
                             const p = scheduledPoi.poi;
                             const prevPoi = poiIdx > 0 ? path[poiIdx - 1]?.poi : null;
                             const times = getScheduledPoiTimes(scheduledPoi);
@@ -3751,7 +3752,7 @@ export function TripUnifiedSidebar({
 
                                 {/* Transit Leg / Connector between stops (Droppable) */}
                                 {poiIdx > 0 && (
-                                  !syntheticHotelAnchors && transitMode === 'detailed' && transitFromPrev ? (
+                                  transitMode === 'detailed' && transitFromPrev ? (
                                     <div
                                       style={{ margin: '2px 0 2px 16px' }}
                                       onDragOver={(e) => {
@@ -3805,14 +3806,13 @@ export function TripUnifiedSidebar({
                                           width: '0px',
                                           height: '100%',
                                           borderLeft: '2px dashed var(--color-accent-teal-deep, #0F4C5C)',
-                                          opacity: syntheticHotelAnchors ? 0 : 0.9,
+                                          opacity: 0.9,
                                         }}
                                       />
                                     </div>
                                   )
                                 )}
 
-                                {!(syntheticHotelAnchors && poiIdx === path.length - 1) && (
                                 <div
                                   key={justInserted?.day === dayObj.day && justInserted.index === poiIdx ? `ins-${justInserted.key}` : undefined}
                                   data-paladio-stop-index={poiIdx}
@@ -3970,13 +3970,13 @@ export function TripUnifiedSidebar({
                                     }}
                                   />
                                 </div>
-                                )}
                               </React.Fragment>
                             );
                           })}
 
                           {/* Append-to-day Drop Zone */}
                           <div
+                            data-testid={`route-day-append-drop-${dayObj.day}`}
                             onDragOver={(e) => {
                               e.preventDefault();
                               if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';

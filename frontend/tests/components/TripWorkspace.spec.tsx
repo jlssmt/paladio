@@ -87,6 +87,7 @@ test('Plan collapses generated hotel anchors into one hotel without departure or
   );
 
   await expect(component.getByTestId('poi-stop-card-hotel-base')).toHaveCount(1);
+  await expect(component.getByTestId('route-poi-connector')).toHaveCount(0);
   await expect(component.getByText('Grand Hotel', { exact: true })).toHaveCount(1);
   await expect(component.getByText('Leave 09:00', { exact: true })).toHaveCount(0);
   await expect(component.getByText('Back 09:01', { exact: true })).toHaveCount(0);
@@ -96,6 +97,111 @@ test('Plan collapses generated hotel anchors into one hotel without departure or
   expect(isSyntheticHotelAnchorPath([hotelStop('09:00'), hotelStop('09:01', 'hotel-base', 'Airport Inn')])).toBe(false);
   const lockedStop = { ...hotelStop('09:01'), locked: true };
   expect(isSyntheticHotelAnchorPath([hotelStop('09:00'), lockedStop])).toBe(false);
+});
+
+test('Plan keeps lower-half drops between collapsed hotel anchors', async ({ mount }) => {
+  let updatedItinerary: OptimizationResult | null = null;
+  const days: DayOutput[] = [{
+    day: 1,
+    itinerary: { path: [scheduledStop('hotel-base', 'hotel', '09:00'), scheduledStop('hotel-base', 'hotel', '09:01')] },
+  }];
+
+  const component = await mount(
+    <TripUnifiedSidebar
+      isOpen
+      onToggle={() => {}}
+      destinationCity="Paris"
+      days={days}
+      selectedDay={1}
+      onSelectDay={() => {}}
+      itinerary={{ days, metadata: { engine: 'test', version: '1', nodes_evaluated: 0 }, total_trip_cost: 0 }}
+      onItineraryUpdate={(updated) => { updatedItinerary = updated; }}
+    />
+  );
+
+  const hotelCard = component.getByTestId('poi-stop-card-hotel-base');
+  await expect(hotelCard).toBeVisible();
+  await expect(component.getByTestId('route-poi-connector')).toHaveCount(0);
+
+  await hotelCard.evaluate((el) => {
+    const payload = JSON.stringify({
+      source: 'search',
+      poi: {
+        id: 'new-poi',
+        name: 'New POI',
+        category: 'attraction',
+        duration_mins: 60,
+        cost_eur: 0,
+        lat: 48.85,
+        lng: 2.35,
+      },
+    });
+    const dt = new DataTransfer();
+    dt.setData('application/paladio-poi', payload);
+    dt.setData('text/plain', payload);
+    const rect = el.getBoundingClientRect();
+    el.dispatchEvent(new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: dt,
+      clientY: rect.bottom - 1,
+    }));
+  });
+
+  await expect.poll(() => updatedItinerary?.days?.[0]?.itinerary?.path?.map((stop) => stop.poi?.id))
+    .toEqual(['hotel-base', 'new-poi', 'hotel-base']);
+});
+
+test('Plan appends a POI dropped on the collapsed hotel day append target', async ({ mount, page }) => {
+  let updatedItinerary: OptimizationResult | null = null;
+  const days: DayOutput[] = [{
+    day: 1,
+    itinerary: { path: [scheduledStop('hotel-base', 'hotel', '09:00'), scheduledStop('hotel-base', 'hotel', '09:01')] },
+  }];
+
+  const component = await mount(
+    <TripUnifiedSidebar
+      isOpen
+      onToggle={() => {}}
+      destinationCity="Paris"
+      days={days}
+      selectedDay={1}
+      onSelectDay={() => {}}
+      itinerary={{ days, metadata: { engine: 'test', version: '1', nodes_evaluated: 0 }, total_trip_cost: 0 }}
+      onItineraryUpdate={(updated) => { updatedItinerary = updated; }}
+    />
+  );
+
+  const appendTarget = component.getByTestId('route-day-append-drop-1');
+  await expect(appendTarget).toBeVisible();
+  await expect(component.getByTestId('route-poi-connector')).toHaveCount(0);
+
+  await appendTarget.evaluate((el) => {
+    const payload = JSON.stringify({
+      source: 'search',
+      poi: {
+        id: 'new-poi',
+        name: 'New POI',
+        category: 'attraction',
+        duration_mins: 60,
+        cost_eur: 0,
+        lat: 48.85,
+        lng: 2.35,
+      },
+    });
+    const dt = new DataTransfer();
+    dt.setData('application/paladio-poi', payload);
+    dt.setData('text/plain', payload);
+    el.dispatchEvent(new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: dt,
+    }));
+  });
+
+  await page.getByRole('button', { name: 'PROCEED' }).click();
+  await expect.poll(() => updatedItinerary?.days?.[0]?.itinerary?.path?.map((stop) => stop.poi?.id))
+    .toEqual(['hotel-base', 'hotel-base', 'new-poi']);
 });
 
 test('Plan shows both booking times once on a single day with an older wallet booking', async ({ mount, page }) => {
