@@ -2617,6 +2617,16 @@
     "pt": "Portugiesisch",
     "zh-CN": "Chinesisch (vereinfacht)"
   },
+  "location": {
+    "toggle_on": "Standort an",
+    "toggle_off": "Standort aus",
+    "first_enable_title": "Standort aktiviert",
+    "first_enable_body": "Genaue Koordinaten können für ortsbezogene Agentenanfragen an den konfigurierten Modellanbieter gesendet werden.",
+    "unavailable_title": "Standort nicht verfügbar",
+    "unavailable_body": "Dein Browser unterstützt keine Standortermittlung.",
+    "permission_denied_body": "Der Standortzugriff wurde verweigert. Der Schalter ist jetzt aus.",
+    "current_location": "Aktueller Standort"
+  },
   "map": {
     "airport_gateway_fallback": "Flughafen-Tor",
     "alight_station": "Ausstiegshaltestelle",

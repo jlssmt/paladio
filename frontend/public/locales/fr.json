@@ -2617,6 +2617,16 @@
     "pt": "Portugais",
     "zh-CN": "Chinois (Simplifié)"
   },
+  "location": {
+    "toggle_on": "Position activée",
+    "toggle_off": "Position désactivée",
+    "first_enable_title": "Position activée",
+    "first_enable_body": "Les coordonnées précises peuvent être envoyées au fournisseur de modèles configuré pour les demandes de l'agent liées à la localisation.",
+    "unavailable_title": "Position indisponible",
+    "unavailable_body": "Votre navigateur ne prend pas en charge la géolocalisation.",
+    "permission_denied_body": "L'autorisation de localisation a été refusée. L'interrupteur est maintenant désactivé.",
+    "current_location": "Position actuelle"
+  },
   "map": {
     "airport_gateway_fallback": "Aéroport d'Accès",
     "alight_station": "Station de Descente",

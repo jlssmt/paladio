@@ -2617,6 +2617,16 @@
     "pt": "ポルトガル語",
     "zh-CN": "中国語（簡体字）"
   },
+  "location": {
+    "toggle_on": "位置情報オン",
+    "toggle_off": "位置情報オフ",
+    "first_enable_title": "位置情報を有効にしました",
+    "first_enable_body": "位置情報に関連するエージェントのリクエストでは、正確な座標が設定済みのモデルプロバイダーに送信される場合があります。",
+    "unavailable_title": "位置情報を利用できません",
+    "unavailable_body": "お使いのブラウザは位置情報に対応していません。",
+    "permission_denied_body": "位置情報の許可が拒否されました。トグルはオフになりました。",
+    "current_location": "現在地"
+  },
   "map": {
     "airport_gateway_fallback": "空港ゲートウェイ",
     "alight_station": "降車駅",

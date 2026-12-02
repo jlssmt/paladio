@@ -2617,6 +2617,16 @@
     "pt": "포르투갈어",
     "zh-CN": "중국어 (간체)"
   },
+  "location": {
+    "toggle_on": "위치 켜짐",
+    "toggle_off": "위치 꺼짐",
+    "first_enable_title": "위치가 켜졌습니다",
+    "first_enable_body": "위치 관련 에이전트 요청 시 정확한 좌표가 설정된 모델 제공업체로 전송될 수 있습니다.",
+    "unavailable_title": "위치를 사용할 수 없음",
+    "unavailable_body": "브라우저가 기기 위치를 지원하지 않습니다.",
+    "permission_denied_body": "위치 권한이 거부되었습니다. 토글이 꺼졌습니다.",
+    "current_location": "현재 위치"
+  },
   "map": {
     "airport_gateway_fallback": "공항 게이트웨이",
     "alight_station": "하차역",

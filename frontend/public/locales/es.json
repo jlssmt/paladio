@@ -2617,6 +2617,16 @@
     "pt": "Portugués",
     "zh-CN": "Chino (Simplificado)"
   },
+  "location": {
+    "toggle_on": "Ubicación activada",
+    "toggle_off": "Ubicación desactivada",
+    "first_enable_title": "Ubicación activada",
+    "first_enable_body": "Las coordenadas precisas pueden enviarse al proveedor de modelos configurado para solicitudes del agente relacionadas con la ubicación.",
+    "unavailable_title": "Ubicación no disponible",
+    "unavailable_body": "Tu navegador no admite la ubicación del dispositivo.",
+    "permission_denied_body": "Se denegó el permiso de ubicación. El interruptor ahora está desactivado.",
+    "current_location": "Ubicación actual"
+  },
   "map": {
     "airport_gateway_fallback": "Enlace Aeroportuario",
     "alight_station": "Estación de Bajada",

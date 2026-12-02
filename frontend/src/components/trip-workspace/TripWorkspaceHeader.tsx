@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ChevronLeftIcon, Spinner, CheckIcon } from '@/components/icons';
 import { TripShareModal } from './TripShareModal';
+import { LocationToggle } from '@/components/LocationToggle';
 import { isTripPinnedOffline, pinTripOffline } from '@/utils/offlineStore';
 import { notify } from '@/utils/notify';
 
@@ -349,6 +350,7 @@ export function TripWorkspaceHeader({
 
       {/* Right: Actions */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <LocationToggle />
         {!isOnline && (
           <span
             style={{

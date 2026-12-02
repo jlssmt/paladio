@@ -2617,6 +2617,16 @@
     "pt": "البرتغالية",
     "zh-CN": "الصينية (المبسطة)"
   },
+  "location": {
+    "toggle_on": "الموقع مفعّل",
+    "toggle_off": "الموقع متوقف",
+    "first_enable_title": "تم تفعيل الموقع",
+    "first_enable_body": "قد تُرسل الإحداثيات الدقيقة إلى مزوّد النموذج المُعدّ لطلبات الوكيل المتعلقة بالموقع.",
+    "unavailable_title": "الموقع غير متاح",
+    "unavailable_body": "متصفحك لا يدعم موقع الجهاز.",
+    "permission_denied_body": "تم رفض إذن الموقع. أصبح المفتاح متوقفًا.",
+    "current_location": "الموقع الحالي"
+  },
   "map": {
     "airport_gateway_fallback": "بوابة المطار",
     "alight_station": "محطة النزول",

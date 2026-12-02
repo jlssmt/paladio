@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from app.application.trip_editing.schemas import ChangeWarning
@@ -83,6 +84,35 @@ def build_trip_digest(
             ctx_parts.append(f"SelectedStopId={ui_context['selected_stop_id']}")
         if ctx_parts:
             lines.append(f"Active UI: {', '.join(ctx_parts)}")
+
+        # Opt-in device fix forwarded by the frontend. Drop anything malformed.
+        location = ui_context.get("location")
+        if isinstance(location, dict):
+            try:
+                lat = float(location.get("lat"))
+                lng = float(location.get("lng"))
+            except (TypeError, ValueError):
+                lat = lng = None
+            if (
+                lat is not None
+                and lng is not None
+                and math.isfinite(lat)
+                and math.isfinite(lng)
+                and -90 <= lat <= 90
+                and -180 <= lng <= 180
+            ):
+                parts = [f"lat={lat:.5f}", f"lng={lng:.5f}"]
+                accuracy = location.get("accuracy")
+                if (
+                    isinstance(accuracy, (int, float))
+                    and not isinstance(accuracy, bool)
+                    and math.isfinite(accuracy)
+                    and accuracy >= 0
+                ):
+                    parts.append(f"accuracy={accuracy:.0f}m")
+                lines.append(
+                    f"Device location (opt-in, latest fix): {', '.join(parts)}"
+                )
 
     # Days and stops
     lines.append(f"Days ({len(doc.days)} total):")

@@ -2617,6 +2617,16 @@
     "pt": "葡萄牙语",
     "zh-CN": "简体中文"
   },
+  "location": {
+    "toggle_on": "位置已开启",
+    "toggle_off": "位置已关闭",
+    "first_enable_title": "位置已开启",
+    "first_enable_body": "与位置相关的智能体请求可能会将精确坐标发送至已配置的模型提供商。",
+    "unavailable_title": "位置不可用",
+    "unavailable_body": "你的浏览器不支持设备位置。",
+    "permission_denied_body": "位置权限被拒绝。开关现已关闭。",
+    "current_location": "当前位置"
+  },
   "map": {
     "airport_gateway_fallback": "机场枢纽",
     "alight_station": "下车站",

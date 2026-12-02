@@ -8,6 +8,7 @@ import { useSidebarStore } from '@/stores/sidebarStore';
 import { useAnimatedMount } from '@/hooks/useAnimatedMount';
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator';
 import { NotificationBell } from './NotificationBell';
+import { LocationToggle } from './LocationToggle';
 import { UserMenu } from './UserMenu';
 import styles from './AppSidebar.module.css';
 
@@ -171,6 +172,10 @@ export function AppSidebar() {
                 </svg>
               </button>
             </div>
+          </div>
+
+          <div style={{ marginBottom: '10px' }}>
+            <LocationToggle />
           </div>
 
           {/* Navigation Items */}

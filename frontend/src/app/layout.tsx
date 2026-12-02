@@ -4,6 +4,7 @@ import './globals.css';
 
 import { AuthProvider } from '@/contexts/AuthContext';
 import { I18nProvider } from '@/contexts/I18nContext';
+import { LocationProvider } from '@/contexts/LocationContext';
 import { AuthGuard } from '@/components/AuthGuard';
 import { SocketProvider } from '@/contexts/SocketContext';
 import { ToastContainer } from '@/components/ToastContainer';
@@ -75,15 +76,17 @@ export default function RootLayout({
       <body>
         <AuthProvider>
           <I18nProvider>
-            <SocketProvider>
-              <AuthGuard>
-                {children}
-              </AuthGuard>
-              <TripGenerationOverlay />
-              <ToastContainer />
-              <PaladioTooltipProvider />
-              <PwaRegistration />
-            </SocketProvider>
+            <LocationProvider>
+              <SocketProvider>
+                <AuthGuard>
+                  {children}
+                </AuthGuard>
+                <TripGenerationOverlay />
+                <ToastContainer />
+                <PaladioTooltipProvider />
+                <PwaRegistration />
+              </SocketProvider>
+            </LocationProvider>
           </I18nProvider>
         </AuthProvider>
       </body>

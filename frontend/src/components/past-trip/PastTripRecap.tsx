@@ -20,6 +20,7 @@ import { PastTripTabs, PastTripTabId } from './PastTripTabs';
 import { PastTripSummaryPanel } from './PastTripSummaryPanel';
 import type { DisplayExpenseItem } from '@/components/trip-workspace/costs/ExpenseRow';
 import { TripShareModal } from '@/components/trip-workspace/TripShareModal';
+import { LocationToggle } from '@/components/LocationToggle';
 
 interface PastTripRecapProps {
   trip: Trip;
@@ -370,6 +371,7 @@ export function PastTripRecap({ trip, onTripUpdated }: PastTripRecapProps) {
 
         {/* Right: Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <LocationToggle />
           <button
             type="button"
             onClick={() => setIsShareModalOpen(true)}

@@ -31,6 +31,7 @@ import { useThemeStore } from '@/stores/themeStore';
 import { useTypographyStore } from '@/stores/typographyStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CurrencyInfo } from '@/utils/currencyResolver';
+import { LocationToggle } from '@/components/LocationToggle';
 import { notify } from '@/utils/notify';
 import { PaladioLoader } from '@/components/common/PaladioLoader';
 import { SettingsTabId } from '@/components/config/settingsData';
@@ -835,6 +836,7 @@ function ConfigPageInner() {
           <span className={styles.headerBadge}>{t('config.settings_upper')}</span>
         </div>
         <div className={styles.headerActions}>
+          <LocationToggle />
           <Link href="/dashboard" className={styles.backBtn} aria-label={t('config.back_to_app')}>
             <ChevronLeftIcon size={14} aria-hidden="true" />
             <span>{t('config.back_to_app')}</span>

@@ -27,6 +27,8 @@ import { formatTransitDuration, getScheduledPoiTimes, getPoiOpeningHours } from 
 import { getHotelStayLabels, getHotelStopTime, isSyntheticHotelAnchorPath } from '@/utils/hotelTimeline';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useDeviceLocation } from '@/contexts/LocationContext';
+import { GeoPoint, getDeviceNearbyCircleParam } from '@/utils/deviceLocation';
 import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
 import { isPointInPolygon, computeClusterPolygon } from '@/utils/clusterHull';
 import { getDayColor, SpatialCircleFilter } from './TripMapView';
@@ -1424,6 +1426,23 @@ export function TripUnifiedSidebar({
     () => getHotelStayLabels(itinerary, days, tripStartDate, tickets.filter((ticket) => ticket.trip_id === tripId), t),
     [itinerary, days, tripStartDate, tickets, tripId, t],
   );
+  const { enabled: deviceLocationEnabled, position: devicePosition } = useDeviceLocation();
+  const tripReferencePoints = useMemo<GeoPoint[]>(() => {
+    const points: GeoPoint[] = [];
+    if (hotelAnchor) points.push(hotelAnchor);
+    if (airportAnchor) points.push(airportAnchor);
+    days.forEach((day) => {
+      day.itinerary?.path?.forEach((stop) => {
+        const poi = stop.poi as typeof stop.poi & { lat?: number; lng?: number };
+        const lat = poi?.location?.latitude ?? poi?.lat;
+        const lng = poi?.location?.longitude ?? poi?.lng;
+        if (typeof lat === 'number' && Number.isFinite(lat) && typeof lng === 'number' && Number.isFinite(lng)) {
+          points.push({ lat, lng });
+        }
+      });
+    });
+    return points;
+  }, [days, hotelAnchor, airportAnchor]);
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   const destCurrencyMeta = useDestinationCurrency(destinationCity);
@@ -1961,8 +1980,17 @@ export function TripUnifiedSidebar({
         const catParam = currentCat && currentCat !== 'all' ? `&category=${encodeURIComponent(currentCat)}` : '';
         const tripParam = tripId ? `&trip_id=${encodeURIComponent(tripId)}` : '';
         const dayParam = selectedDay !== 'all' ? `&day=${encodeURIComponent(String(selectedDay))}` : '';
-        // Only apply day spatial territory hints when browsing without an explicit typed query
-        const useDaySpatialHint = !q && !spatialCircle;
+        // Use the opt-in device fix as the nearby origin only when it is close to the
+        // trip and the user has not chosen an area or typed an explicit search.
+        const deviceCircleParam = getDeviceNearbyCircleParam(
+          devicePosition,
+          deviceLocationEnabled,
+          Boolean(spatialCircle),
+          q,
+          tripReferencePoints
+        );
+        // Only apply day spatial territory hints when browsing without an explicit typed query or device origin
+        const useDaySpatialHint = !q && !spatialCircle && !deviceCircleParam;
         const boundsParam = useDaySpatialHint && activeDayBounds ? `&bounds=${encodeURIComponent(activeDayBounds)}` : '';
         const hullParam =
           useDaySpatialHint && activeDayHull && activeDayHull.length >= 3
@@ -1973,7 +2001,7 @@ export function TripUnifiedSidebar({
         const customParam = isCustomOnly ? '&custom_only=true' : '';
         const circleParam = spatialCircle
           ? `&circle_lat=${spatialCircle.lat}&circle_lng=${spatialCircle.lng}&circle_radius=${spatialCircle.radiusMeters}`
-          : '';
+          : deviceCircleParam;
         const offsetParam = offset > 0 ? `&offset=${offset}` : '';
         const baseUrl = getApiBaseUrl();
         const limit = isCategoryBrowse ? 60 : isAllBrowse ? 40 : 25;
@@ -2096,7 +2124,7 @@ export function TripUnifiedSidebar({
         }
       }
     },
-    [destinationCity, tripId, hotelAnchor, airportAnchor, activeCategory, onCategoryPoisChange, selectedDay, activeDayBounds, activeDayHull, activeTab, onlyCustomPois, spatialCircle, t]
+    [destinationCity, tripId, hotelAnchor, airportAnchor, activeCategory, onCategoryPoisChange, selectedDay, activeDayBounds, activeDayHull, activeTab, onlyCustomPois, spatialCircle, deviceLocationEnabled, devicePosition, tripReferencePoints, t]
   );
 
   const handleLoadMore = useCallback(() => {
