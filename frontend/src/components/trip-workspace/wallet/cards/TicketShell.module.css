@@ -1,0 +1,28 @@
+.card {
+  display: flex;
+  flex-direction: row;
+}
+
+.divider {
+  display: block;
+}
+
+.stub {
+  width: 140px;
+  padding: 1rem;
+}
+
+@media (max-width: 640px) {
+  .card {
+    flex-direction: column;
+  }
+
+  .divider {
+    display: none;
+  }
+
+  .stub {
+    width: 100%;
+    padding: 0.85rem 1.25rem;
+  }
+}
