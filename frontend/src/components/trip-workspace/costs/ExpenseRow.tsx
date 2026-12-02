@@ -4,6 +4,7 @@ import React from 'react';
 import { getCostCategoryMeta } from './costsCategories';
 import { getCurrencyInfo } from '@/utils/currencyResolver';
 import { useTranslation } from '@/hooks/useTranslation';
+import styles from './ExpenseRow.module.css';
 
 export interface DisplayExpenseItem {
   id: string;
@@ -58,6 +59,8 @@ export function ExpenseRow({
 
   return (
     <div
+      data-testid="costs-expense-row"
+      className={styles.row}
       style={{
         position: 'relative',
         background: 'var(--color-surface-card)',
@@ -66,7 +69,6 @@ export function ExpenseRow({
         padding: '16px 20px',
         boxShadow: 'var(--shadow-sm)',
         display: 'flex',
-        alignItems: 'center',
         justifyContent: 'space-between',
         gap: '16px',
         transition: 'all 0.15s ease',
@@ -237,7 +239,7 @@ export function ExpenseRow({
       </div>
 
       {/* Right side: Amount + Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexShrink: 0 }}>
+      <div className={styles.aside} style={{ display: 'flex', alignItems: 'center', gap: '14px', flexShrink: 0 }}>
         <div style={{ textAlign: 'right' }}>
           <div
             style={{

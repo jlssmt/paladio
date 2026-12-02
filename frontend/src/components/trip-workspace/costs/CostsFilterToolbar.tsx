@@ -39,6 +39,7 @@ export function CostsFilterToolbar({
   const { t } = useTranslation();
   return (
     <div
+      data-testid="costs-filter-toolbar"
       style={{
         display: 'flex',
         alignItems: 'center',
