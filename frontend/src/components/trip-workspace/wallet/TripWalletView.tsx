@@ -42,6 +42,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
     updateTicket,
     deleteTicket,
     attachFile,
+    removeAttachment,
     applyScanUpdate,
     syncItinerary,
     scanFiles,
@@ -678,6 +679,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
         tickets={filteredTickets}
         onSelectTicket={setDetailTicket}
         onAttachFile={handleAttachFile}
+        onDeleteAttachment={removeAttachment}
         reviewOpen={isScanReviewOpen}
       />
 

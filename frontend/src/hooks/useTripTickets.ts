@@ -302,6 +302,15 @@ export function useTripTickets(tripId: string) {
       : ticket));
   }, [tripId, localizeDuplicate]);
 
+  const removeAttachment = useCallback(async (ticketId: string, attachmentId: string) => {
+    await apiFetch(`/trips/${tripId}/tickets/${ticketId}/attachments/${attachmentId}`, {
+      method: 'DELETE',
+    });
+    setTickets((prev) => prev.map((ticket) => ticket.id === ticketId
+      ? { ...ticket, attachments: (ticket.attachments ?? []).filter((attachment) => attachment.id !== attachmentId) }
+      : ticket));
+  }, [tripId]);
+
   const applyScanUpdate = useCallback(async (
     { ticket, fields }: ScanTicketUpdate, uploadId: string, expectedUpdatedAt: string,
   ) => {
@@ -497,6 +506,7 @@ export function useTripTickets(tripId: string) {
     setTicketExpenseLink,
     deleteTicket,
     attachFile,
+    removeAttachment,
     applyScanUpdate,
     syncFromItinerary,
     syncItinerary: syncFromItinerary,

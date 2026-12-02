@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ STORAGE_BASE_DIR = Path(
 ).resolve()
 TEMP_STORAGE_DIR = (STORAGE_BASE_DIR / "temp").resolve()
 TEMP_UPLOAD_MAX_AGE_SECONDS = 24 * 60 * 60
+logger = logging.getLogger(__name__)
 
 # Ensure directories exist
 STORAGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
@@ -218,6 +220,29 @@ async def save_ticket_attachment(
         final_path.unlink(missing_ok=True)
         raise
     return attachment
+
+
+def delete_ticket_attachment_file(
+    ticket_id: str, attachment: TripTicketAttachmentModel
+) -> None:
+    expected_path = STORAGE_BASE_DIR / ticket_id / attachment.id
+    try:
+        ticket_dir = _safe_join(STORAGE_BASE_DIR, ticket_id)
+        file_path = _safe_join(ticket_dir, attachment.id)
+        if (
+            ticket_dir == TEMP_STORAGE_DIR
+            or ticket_dir != STORAGE_BASE_DIR / ticket_id
+            or file_path != expected_path
+            or Path(attachment.storage_path).resolve() != expected_path
+        ):
+            logger.error(
+                "Refusing to delete attachment file outside its ticket directory: %s",
+                attachment.id,
+            )
+            return
+        file_path.unlink(missing_ok=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        logger.exception("Could not clean up attachment file %s", attachment.id)
 
 
 async def delete_ticket_attachments_files(

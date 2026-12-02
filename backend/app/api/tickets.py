@@ -40,6 +40,7 @@ from app.wallet.service import (
     apply_ticket_scan,
     check_trip_access,
     create_ticket,
+    delete_attachment,
     delete_ticket,
     get_attachment_file,
     get_ticket,
@@ -368,3 +369,18 @@ async def download_ticket_attachment(
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.delete(
+    "/{trip_id}/tickets/{ticket_id}/attachments/{attachment_id}",
+    summary="Delete an attachment from a ticket",
+)
+async def delete_ticket_attachment(
+    trip_id: str,
+    ticket_id: str,
+    attachment_id: str,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[UserModel | None, Depends(get_optional_user)] = None,
+):
+    await delete_attachment(trip_id, ticket_id, attachment_id, current_user, session)
+    return {"status": "success", "message": "Attachment deleted"}

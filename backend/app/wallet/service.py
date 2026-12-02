@@ -26,6 +26,7 @@ from app.schemas.ticket import (
 )
 from app.services.wallet_storage import (
     calculate_sha256,
+    delete_ticket_attachment_file,
     delete_ticket_attachments_files,
     get_temp_upload,
     promote_temp_uploads,
@@ -586,3 +587,41 @@ async def get_attachment_file(
         )
 
     return file_path, attachment.filename, attachment.mime_type
+
+
+async def delete_attachment(
+    trip_id: str,
+    ticket_id: str,
+    attachment_id: str,
+    user: UserModel | None,
+    session: AsyncSession,
+) -> None:
+    await check_trip_access(trip_id, user, session, require_write=True)
+    # Lock the owning ticket so concurrent ticket deletes cannot race this cleanup.
+    await get_ticket_model(trip_id, ticket_id, user, session, for_update=True)
+
+    stmt = (
+        select(TripTicketAttachmentModel)
+        .where(
+            TripTicketAttachmentModel.id == attachment_id,
+            TripTicketAttachmentModel.ticket_id == ticket_id,
+        )
+        .with_for_update()
+    )
+    res = await session.execute(stmt)
+    attachment = res.scalar_one_or_none()
+    if not attachment:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found"
+        )
+
+    await session.delete(attachment)
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+    # Commit first so a failed file cleanup leaves only an orphaned byte file,
+    # never an attachment row pointing at a missing download.
+    delete_ticket_attachment_file(ticket_id, attachment)

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { TicketAttachment, TripTicket } from '@/hooks/useTripTickets';
-import { DocumentIcon, UploadIcon } from '@/components/icons';
+import { DocumentIcon, TrashIcon, UploadIcon } from '@/components/icons';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getApiBaseUrl, getAuthToken } from '@/utils/api';
 
@@ -54,11 +54,13 @@ function renderFilename(filename: string) {
 interface TicketAttachmentsProps {
   ticket: TripTicket;
   onAttachFile: (ticketId: string, file: File) => Promise<unknown>;
+  onDeleteAttachment?: (ticketId: string, attachmentId: string) => Promise<void>;
 }
 
-export function TicketAttachments({ ticket, onAttachFile }: TicketAttachmentsProps) {
+export function TicketAttachments({ ticket, onAttachFile, onDeleteAttachment }: TicketAttachmentsProps) {
   const { t } = useTranslation();
   const [isUploading, setIsUploading] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isFileFocused, setIsFileFocused] = useState(false);
   const [error, setError] = useState<{ ticketId: string; message: string } | null>(null);
 
@@ -71,6 +73,18 @@ export function TicketAttachments({ ticket, onAttachFile }: TicketAttachmentsPro
       setError({ ticketId: ticket.id, message: err instanceof Error ? err.message : 'Upload failed.' });
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const deleteAttachment = async (attachment: TicketAttachment) => {
+    setError(null);
+    setIsDeleting(true);
+    try {
+      await onDeleteAttachment?.(ticket.id, attachment.id);
+    } catch (err) {
+      setError({ ticketId: ticket.id, message: err instanceof Error ? err.message : t('wallet.err_delete_failed') });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -105,31 +119,49 @@ export function TicketAttachments({ ticket, onAttachFile }: TicketAttachmentsPro
   return (
     <div
       style={{ width: '100%', display: 'grid', gap: '8px' }}
-      aria-busy={isUploading}
+      aria-busy={isUploading || isDeleting}
       // Cards are clickable containers; keep attachment clicks from reaching them.
       onClick={(e) => e.stopPropagation()}
     >
       {ticket.attachments?.map((attachment) => (
-        <button
-          key={attachment.id}
-          type="button"
-          onClick={() => void openAttachment(attachment)}
-          title={attachment.filename}
-          aria-label={attachment.filename}
-          style={{
-            ...ACCENT,
-            width: '100%',
-            minWidth: 0,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            textAlign: 'left',
-            cursor: 'pointer',
-          }}
-        >
-          <DocumentIcon size={14} color="#0284C7" style={{ flexShrink: 0 }} />
-          {renderFilename(attachment.filename)}
-        </button>
+        <div key={attachment.id} style={{ display: 'flex', gap: '6px', minWidth: 0 }}>
+          <button
+            type="button"
+            onClick={() => void openAttachment(attachment)}
+            title={attachment.filename}
+            aria-label={attachment.filename}
+            style={{
+              ...ACCENT,
+              flex: 1,
+              width: '100%',
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+          >
+            <DocumentIcon size={14} color="#0284C7" style={{ flexShrink: 0 }} />
+            {renderFilename(attachment.filename)}
+          </button>
+          {onDeleteAttachment && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(t('wallet.confirm_remove_attachment', { filename: attachment.filename }))) {
+                  void deleteAttachment(attachment);
+                }
+              }}
+              disabled={isDeleting}
+              aria-label={t('wallet.remove_attachment_aria', { filename: attachment.filename })}
+              title={t('wallet.remove_attachment_aria', { filename: attachment.filename })}
+              style={{ ...ACCENT, cursor: isDeleting ? 'wait' : 'pointer', padding: '8px' }}
+            >
+              <TrashIcon size={14} color="#B91C1C" />
+            </button>
+          )}
+        </div>
       ))}
       <label
         style={{

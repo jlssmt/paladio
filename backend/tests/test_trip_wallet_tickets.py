@@ -11,7 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.wallet_encryption import decrypt_wallet_secret
-from app.db.models import TripParticipantModel, TripTicketModel, UserModel
+from app.db.models import (
+    TripParticipantModel,
+    TripTicketAttachmentModel,
+    TripTicketModel,
+    UserModel,
+)
 from app.schemas.ticket import TripTicketScanUpdate
 from app.services import wallet_storage
 from app.services.travel_document_scanner import classify_text_document, parse_iata_bcbp
@@ -819,6 +824,285 @@ async def test_wallet_tickets_crud_and_auth(
     assert [expense["id"] for expense in expenses_after_assignment.json()] == [
         expense_id
     ]
+
+
+@pytest.mark.asyncio
+async def test_delete_ticket_attachment_is_scoped_retryable_and_preserves_checksums(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    uid = uuid.uuid4().hex[:8]
+    owner_res = await async_client.post(
+        "/api/auth/register",
+        json={
+            "email": f"attachment_owner_{uid}@paladio.com",
+            "username": f"attachment_owner_{uid}",
+            "password": "Password123!",
+        },
+    )
+    collaborator_res = await async_client.post(
+        "/api/auth/register",
+        json={
+            "email": f"attachment_collab_{uid}@paladio.com",
+            "username": f"attachment_collab_{uid}",
+            "password": "Password123!",
+        },
+    )
+    assert owner_res.status_code == collaborator_res.status_code == 201
+    owner_headers = {"Authorization": f"Bearer {owner_res.json()['access_token']}"}
+    collaborator_headers = {
+        "Authorization": f"Bearer {collaborator_res.json()['access_token']}"
+    }
+
+    trip_ids = []
+    for destination in ("Sevilla", "Lisbon"):
+        response = await async_client.post(
+            "/api/trips/",
+            json={
+                "destination": destination,
+                "start_date": "2026-10-18T10:00:00",
+                "end_date": "2026-10-23T15:00:00",
+                "itinerary_data": {"days": []},
+            },
+            headers=owner_headers,
+        )
+        assert response.status_code == 201
+        trip_ids.append(response.json()["id"])
+    trip_id, other_trip_id = trip_ids
+    tickets_url = f"/api/trips/{trip_id}/tickets"
+
+    async def create_ticket(title: str, visibility: str = "trip") -> dict:
+        response = await async_client.post(
+            tickets_url,
+            json={
+                "ticket_type": "other",
+                "title": title,
+                "status": "confirmed",
+                "price": 20,
+                "currency": "EUR",
+                "visibility": visibility,
+            },
+            headers=owner_headers,
+        )
+        assert response.status_code == 201
+        return response.json()
+
+    first_ticket = await create_ticket("Synthetic first copy")
+    second_ticket = await create_ticket("Synthetic private copy", "private")
+    content = (
+        b"Hotel: Synthetic Delete Regression\nBooking confirmation\nPrice: 10.00 EUR"
+    )
+
+    async def attach(ticket_id: str) -> dict:
+        response = await async_client.post(
+            f"{tickets_url}/{ticket_id}/attachments",
+            files={"file": ("synthetic-delete.txt", content, "text/plain")},
+            headers=owner_headers,
+        )
+        assert response.status_code == 201
+        return response.json()
+
+    first_attachment = await attach(first_ticket["id"])
+    second_attachment = await attach(second_ticket["id"])
+    assert first_attachment["sha256"] == second_attachment["sha256"]
+    keep_bytes = (
+        b"Hotel: Synthetic Keep Regression\nBooking confirmation\nPrice: 5.00 EUR"
+    )
+    kept_attachment_res = await async_client.post(
+        f"{tickets_url}/{first_ticket['id']}/attachments",
+        files={"file": ("synthetic-keep.txt", keep_bytes, "text/plain")},
+        headers=owner_headers,
+    )
+    assert kept_attachment_res.status_code == 201
+    kept_attachment = kept_attachment_res.json()
+
+    # A #61 expense link survives attachment deletion because the ticket stays intact.
+    trip_res = await async_client.get(f"/api/trips/{trip_id}", headers=owner_headers)
+    payer_id = trip_res.json()["participants"][0]["id"]
+    expense_res = await async_client.post(
+        f"/api/trips/{trip_id}/expenses",
+        json={
+            "wallet_ticket_id": first_ticket["id"],
+            "payer_id": payer_id,
+            "description": "Synthetic linked wallet cost",
+            "amount": 20,
+            "currency": "EUR",
+            "category": "transport",
+            "split_type": "equal",
+            "splits": [{"participant_id": payer_id, "amount": 20}],
+        },
+        headers=owner_headers,
+    )
+    assert expense_res.status_code == 201, expense_res.text
+    expense_id = expense_res.json()["id"]
+    linked = await async_client.get(
+        f"{tickets_url}/{first_ticket['id']}", headers=owner_headers
+    )
+    assert linked.json()["expense_id"] == expense_id
+
+    collaborator = (
+        await db_session.execute(
+            select(UserModel).where(UserModel.username == f"attachment_collab_{uid}")
+        )
+    ).scalar_one()
+    participant = TripParticipantModel(
+        id=str(uuid.uuid4()),
+        trip_id=trip_id,
+        user_id=collaborator.id,
+        name="Collaborator",
+        role="viewer",
+    )
+    db_session.add(participant)
+    await db_session.commit()
+
+    first_url = (
+        f"{tickets_url}/{first_ticket['id']}/attachments/{first_attachment['id']}"
+    )
+    private_url = (
+        f"{tickets_url}/{second_ticket['id']}/attachments/{second_attachment['id']}"
+    )
+    assert (
+        await async_client.delete(first_url, headers=collaborator_headers)
+    ).status_code == 403
+    participant.role = "traveler"
+    await db_session.commit()
+    assert (
+        await async_client.delete(private_url, headers=collaborator_headers)
+    ).status_code == 404
+    assert (
+        await async_client.delete(
+            f"/api/trips/{other_trip_id}/tickets/{first_ticket['id']}"
+            f"/attachments/{first_attachment['id']}",
+            headers=owner_headers,
+        )
+    ).status_code == 404
+
+    owner = (
+        await db_session.execute(
+            select(UserModel).where(UserModel.username == f"attachment_owner_{uid}")
+        )
+    ).scalar_one()
+    first_row = (
+        await db_session.execute(
+            select(TripTicketAttachmentModel).where(
+                TripTicketAttachmentModel.id == first_attachment["id"]
+            )
+        )
+    ).scalar_one()
+    first_file = Path(first_row.storage_path)
+    second_row = (
+        await db_session.execute(
+            select(TripTicketAttachmentModel).where(
+                TripTicketAttachmentModel.id == second_attachment["id"]
+            )
+        )
+    ).scalar_one()
+    second_file = Path(second_row.storage_path)
+    assert first_file.read_bytes() == second_file.read_bytes() == content
+
+    # Confinement check: a tampered row cannot make one ticket delete another's bytes.
+    original_path = first_row.storage_path
+    first_row.storage_path = str(second_file)
+    wallet_storage.delete_ticket_attachment_file(first_ticket["id"], first_row)
+    assert first_file.is_file() and second_file.is_file()
+    first_row.storage_path = original_path
+
+    from app.wallet.service import delete_attachment
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            db_session,
+            "commit",
+            AsyncMock(side_effect=RuntimeError("database commit failed")),
+        )
+        with pytest.raises(RuntimeError, match="database commit failed"):
+            await delete_attachment(
+                trip_id,
+                first_ticket["id"],
+                first_attachment["id"],
+                owner,
+                db_session,
+            )
+    assert first_file.is_file()
+    assert (
+        await db_session.execute(
+            select(TripTicketAttachmentModel).where(
+                TripTicketAttachmentModel.id == first_attachment["id"]
+            )
+        )
+    ).scalar_one()
+
+    deleted = await async_client.delete(first_url, headers=owner_headers)
+    assert deleted.status_code == 200
+    assert not first_file.exists()
+    assert (
+        await db_session.execute(
+            select(TripTicketAttachmentModel).where(
+                TripTicketAttachmentModel.id == first_attachment["id"]
+            )
+        )
+    ).scalar_one_or_none() is None
+    kept = await async_client.get(
+        f"{tickets_url}/{first_ticket['id']}", headers=owner_headers
+    )
+    assert kept.status_code == 200
+    assert kept.json()["title"] == first_ticket["title"]
+    assert kept.json()["price"] == 20
+    assert kept.json()["expense_id"] == expense_id
+    assert [item["id"] for item in kept.json()["attachments"]] == [
+        kept_attachment["id"]
+    ]
+    kept_download = await async_client.get(
+        f"{tickets_url}/{first_ticket['id']}/attachments/{kept_attachment['id']}",
+        headers=owner_headers,
+    )
+    assert kept_download.content == keep_bytes
+    expenses = await async_client.get(
+        f"/api/trips/{trip_id}/expenses", headers=owner_headers
+    )
+    assert [expense["id"] for expense in expenses.json()] == [expense_id]
+    other_copy = await async_client.get(private_url, headers=owner_headers)
+    assert other_copy.status_code == 200
+    assert other_copy.content == content
+    assert second_file.is_file()
+
+    # The remaining copy still blocks a general drop but not a ticket-targeted re-import.
+    general_scan = await async_client.post(
+        f"{tickets_url}/scan",
+        data={"raw_text": content.decode()},
+        headers=owner_headers,
+    )
+    assert general_scan.status_code == 409
+    targeted_scan = await async_client.post(
+        f"{tickets_url}/scan",
+        data={"raw_text": content.decode(), "ticket_id": first_ticket["id"]},
+        headers=owner_headers,
+    )
+    assert targeted_scan.status_code == 200
+    reattached = await attach(first_ticket["id"])
+    assert reattached["id"] != first_attachment["id"]
+    assert reattached["sha256"] == first_attachment["sha256"]
+    assert (
+        await async_client.get(
+            f"{tickets_url}/{first_ticket['id']}/attachments/{reattached['id']}",
+            headers=owner_headers,
+        )
+    ).content == content
+
+    for url in (
+        f"{tickets_url}/{first_ticket['id']}/attachments/{reattached['id']}",
+        private_url,
+    ):
+        assert (
+            await async_client.delete(url, headers=owner_headers)
+        ).status_code == 200
+    unique_scan = await async_client.post(
+        f"{tickets_url}/scan",
+        data={"raw_text": content.decode()},
+        headers=owner_headers,
+    )
+    assert unique_scan.status_code == 200
 
 
 @pytest.mark.asyncio

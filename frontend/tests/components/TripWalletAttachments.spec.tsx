@@ -18,6 +18,8 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
   const scannedFiles: string[] = [];
   const scannedBodies: string[] = [];
   const uploadedAttachments: string[] = [];
+  const deleted: string[] = [];
+  let failNextDelete = true;
   const cors = { 'access-control-allow-origin': '*' };
   await page.route('**/api/trips/wallet-test/tickets**', async (route) => {
     const request = route.request();
@@ -25,8 +27,16 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
     if (request.method() === 'OPTIONS') {
       return route.fulfill({
         status: 204,
-        headers: { ...cors, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' },
+        headers: { ...cors, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, DELETE' },
       });
+    }
+    if (request.method() === 'DELETE') {
+      deleted.push(path);
+      if (failNextDelete) {
+        failNextDelete = false;
+        return route.fulfill({ status: 500, headers: cors, json: { detail: 'Temporary delete failure' } });
+      }
+      return route.fulfill({ status: 204, headers: cors });
     }
     if (path.endsWith('/scan')) {
       const body = request.postData() ?? '';
@@ -127,7 +137,7 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
   await expect(longRow).toHaveAttribute('title', longName);
   await expect(longRow.getByText('.pdf', { exact: true })).toBeVisible();
   const cardPopup = page.waitForEvent('popup');
-  await outboundCard.getByRole('button', { name: 'flixbus.pdf' }).click();
+  await outboundCard.getByRole('button', { name: 'flixbus.pdf', exact: true }).click();
   await expect(await cardPopup).toHaveURL(/^blob:/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -136,10 +146,41 @@ test('Wallet retains the scan upload, retries only unsaved drafts, and attaches 
   await outboundCard.getByRole('button', { name: 'View Pass' }).click();
   const details = page.getByRole('dialog');
   const modalPopup = page.waitForEvent('popup');
-  await details.getByRole('button', { name: 'flixbus.pdf' }).click();
+  await details.getByRole('button', { name: 'flixbus.pdf', exact: true }).click();
   await expect(await modalPopup).toHaveURL(/^blob:/);
   await details.getByLabel('+ ATTACH DOC').setInputFiles({
     name: 'extra.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
   });
-  await expect(details.getByRole('button', { name: 'extra.pdf' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'extra.pdf', exact: true })).toBeVisible();
+  await expect(outboundCard.getByRole('button', { name: 'Remove attachment flixbus.pdf' })).toHaveCount(0);
+
+  const removeOriginal = details.getByRole('button', {
+    name: 'Remove attachment flixbus.pdf',
+    exact: true,
+  });
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('flixbus.pdf');
+    await dialog.dismiss();
+  });
+  await removeOriginal.click();
+  await expect(details.getByRole('button', { name: 'flixbus.pdf', exact: true })).toBeVisible();
+  expect(deleted).toHaveLength(0);
+
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('flixbus.pdf');
+    await dialog.accept();
+  });
+  await removeOriginal.click();
+  await expect(details.getByRole('alert')).toContainText('Temporary delete failure');
+  await expect(details.getByRole('button', { name: 'flixbus.pdf', exact: true })).toBeVisible();
+
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('flixbus.pdf');
+    await dialog.accept();
+  });
+  await removeOriginal.click();
+  await expect(details.getByRole('button', { name: 'flixbus.pdf', exact: true })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'extra.pdf', exact: true })).toBeVisible();
+  await expect(outboundCard.getByRole('button', { name: 'flixbus.pdf', exact: true })).toHaveCount(0);
+  expect(deleted).toHaveLength(2);
 });

@@ -21,6 +21,7 @@ interface TicketDetailModalProps {
   tickets?: TripTicket[];
   onSelectTicket?: (t: TripTicket) => void;
   onAttachFile: (ticketId: string, file: File) => Promise<void>;
+  onDeleteAttachment: (ticketId: string, attachmentId: string) => Promise<void>;
   reviewOpen?: boolean;
 }
 
@@ -31,6 +32,7 @@ export function TicketDetailModal({
   tickets = [],
   onSelectTicket,
   onAttachFile,
+  onDeleteAttachment,
   reviewOpen,
 }: TicketDetailModalProps) {
   const { t, locale } = useTranslation();
@@ -379,7 +381,11 @@ export function TicketDetailModal({
             )}
           </div>
 
-          <TicketAttachments ticket={activeTicket} onAttachFile={onAttachFile} />
+          <TicketAttachments
+            ticket={activeTicket}
+            onAttachFile={onAttachFile}
+            onDeleteAttachment={onDeleteAttachment}
+          />
 
           {/* Wi-Fi if available */}
           {(Boolean(meta.wifi_ssid) || Boolean(meta.wifi_password)) && (
