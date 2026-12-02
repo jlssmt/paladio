@@ -2095,6 +2095,8 @@ async def batch_resolve_photos(
             res = await session.execute(stmt)
             for att in res.scalars().all():
                 attraction_map[att.id] = att
+            # End the read transaction before resolving photos over the network.
+            await session.commit()
 
         sem = asyncio.Semaphore(6)
 
@@ -2771,6 +2773,8 @@ async def get_poi_details(
             poi = res.scalar_one_or_none()
 
     if not poi:
+        # End the read transaction before fallback photo resolution over the network.
+        await session.commit()
         resolved_name = (
             name
             or (
@@ -2877,6 +2881,8 @@ async def get_poi_details(
     meta = dict(poi.metadata_field or {})
     tags = dict(meta.get("tags") or {})
     scoring_dict = dict(poi.scoring or {})
+    # End the read transaction before long external enrichment calls.
+    await session.commit()
     if float(scoring_dict.get("rating", 0)) <= 0:
         try:
             from app.services.google_maps_rating_resolver import (
@@ -3501,6 +3507,8 @@ async def translate_poi_description(
         )
 
     try:
+        # End the read transaction before the translation HTTP/LLM call.
+        await session.commit()
         tr = await TranslationService.translate_text(
             text=source_text,
             target_lang=norm_target,

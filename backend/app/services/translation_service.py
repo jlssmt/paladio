@@ -410,6 +410,8 @@ class TranslationService:
             )
 
             cfg = await LLMService.get_config_from_db(session)
+            # Release the read transaction before streaming the translation request.
+            await session.commit()
             meta = SUPPORTED_PROVIDERS.get(cfg.provider, {})
             if meta.get("requires_key", True) and not cfg.api_key:
                 return None
@@ -450,6 +452,7 @@ class TranslationService:
                 record = res.scalar_one_or_none()
                 if record and isinstance(record.value, dict):
                     db_secrets = record.value
+                await session.commit()
             except Exception as err:
                 logger.debug(f"Failed to load translation secrets from DB: {err}")
 

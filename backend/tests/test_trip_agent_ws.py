@@ -95,6 +95,47 @@ async def ws_test_trip(db_session: AsyncSession):
     }
 
 
+def test_idle_ws_connections_do_not_pin_db_pool_connections(ws_test_trip):
+    """An idle agent panel must not keep a pooled DB connection checked out."""
+    import app.agent.api as agent_api_module
+    import app.db.session as db_session_module
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    pool_engine = create_async_engine(
+        db_session_module.DATABASE_URL,
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=1,
+    )
+    pool_session = async_sessionmaker(
+        pool_engine, class_=AsyncSession, expire_on_commit=False
+    )
+    orig_session = db_session_module.async_session
+    orig_agent_session = getattr(agent_api_module, "async_session", None)
+    db_session_module.async_session = pool_session
+    if orig_agent_session is not None:
+        agent_api_module.async_session = pool_session
+
+    trip_id = ws_test_trip["trip_id"]
+    token = ws_test_trip["owner_token"]
+    url = f"/api/ws/trip-agent/{trip_id}?token={token}"
+
+    try:
+        with TestClient(app) as client:
+            try:
+                with client.websocket_connect(url) as first:
+                    assert pool_engine.pool.checkedout() == 0
+                    with client.websocket_connect(url) as second:
+                        assert pool_engine.pool.checkedout() == 0
+                        assert first is not None and second is not None
+            finally:
+                client.portal.call(pool_engine.dispose)
+    finally:
+        db_session_module.async_session = orig_session
+        if orig_agent_session is not None:
+            agent_api_module.async_session = orig_agent_session
+
+
 def test_ws_auth_and_idor_protection(ws_test_trip):
     """Verifies unauthenticated and unauthorized connections are rejected immediately."""
     trip_id = ws_test_trip["trip_id"]
@@ -192,6 +233,7 @@ async def test_trip_agent_runner_turn_execution(ws_test_trip, db_session: AsyncS
     event_types = [e.event for e in events]
     assert "turn_started" in event_types
     assert "turn_done" in event_types
+    assert not db_session.in_transaction()
     turn_done_ev = next(e for e in events if e.event == "turn_done")
     assert turn_done_ev.final_text is not None
 

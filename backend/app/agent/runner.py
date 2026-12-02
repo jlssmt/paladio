@@ -349,6 +349,8 @@ class TripAgentRunner:
             active_model = self._explicit_model or await LLMService.get_model_async(
                 session=session, model_name=self.model_name
             )
+            # Release the pooled connection before the long model streaming phase.
+            await session.commit()
             max_tokens = int(os.getenv("TRIP_AGENT_MAX_TOKENS", "1024"))
             model_settings_kwargs: dict[str, Any] = {
                 "max_tokens": max_tokens,

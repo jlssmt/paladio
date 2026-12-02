@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -267,9 +268,17 @@ class GoogleMapsRatingResolver:
                     and float(db_scoring.get("rating", 0)) > 0
                 ):
                     await cls.set_cached_rating(poi_id, db_scoring)
+                    await session.commit()
                     return db_scoring
             except Exception as e:
                 logger.debug(f"DB check failed for {poi_id}: {e}")
+
+        # Release the read transaction before the throttled browser scrape.
+        if session is not None:
+            try:
+                await session.commit()
+            except SQLAlchemyError:
+                await session.rollback()
 
         # 3. Scrape live rating via Playwright (throttled by semaphore)
         async with cls._semaphore:
