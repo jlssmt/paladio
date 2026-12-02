@@ -8,6 +8,7 @@ import { Trip, useTrips } from '@/hooks/useTrips';
 import { OptimizationResult, DayOutput, RouteItineraryData, PoiDetail, TripPhotoItem } from '@/types/domain';
 import { PoiCategoryType } from '@/utils/poiCategory';
 import { getScheduledPoiTimes } from '@/utils/date';
+import { resolveInitialTripDay } from '@/utils/calendarUtils';
 import { apiFetch } from '@/utils/api';
 import { hydrateDayTransitIndices } from '@/utils/transitFetch';
 import { autoFillDayItineraryHours } from '@/utils/itinerarySchedule';
@@ -44,7 +45,14 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
     requestedTab === 'wallet' || requestedTab === 'costs' || requestedTab === 'photos' || requestedTab === 'config'
       ? requestedTab
       : 'plan';
-  const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
+  const [selectedDay, setSelectedDay] = useState<number | 'all'>(() =>
+    resolveInitialTripDay(
+      trip.start_date,
+      trip.end_date,
+      (trip.itinerary_data as RouteItineraryData | null | undefined)?.days,
+      trip.destination_timezone
+    )
+  );
   const [isEditMode, setIsEditMode] = useState(false);
   const [isReoptimizing, setIsReoptimizing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);

@@ -187,7 +187,7 @@ export default function TripWorkspacePage({ params }: { params: Promise<{ id: st
 
   return (
     <React.Suspense fallback={<PaladioLoader variant="fullscreen" />}>
-      <TripWorkspace trip={trip} onTripUpdated={loadTrip} />
+      <TripWorkspace key={trip.id} trip={trip} onTripUpdated={loadTrip} />
     </React.Suspense>
   );
 }

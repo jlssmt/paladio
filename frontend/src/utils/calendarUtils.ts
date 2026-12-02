@@ -67,6 +67,82 @@ export function parseDayString(dateStr: string): Date {
   return new Date(year, month - 1, day);
 }
 
+export interface ItineraryDayDate {
+  day?: number;
+  date?: string | null;
+}
+
+function normalizeCalendarDay(value?: string | null): string | null {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}/.test(raw)) return null;
+  const date = parseDayString(raw);
+  if (Number.isNaN(date.getTime())) return null;
+  const normalized = formatDateToIsoDay(date);
+  return normalized === raw.slice(0, 10) ? normalized : null;
+}
+
+function addCalendarDays(isoDay: string, offset: number): string {
+  const date = parseDayString(isoDay);
+  date.setDate(date.getDate() + offset);
+  return formatDateToIsoDay(date);
+}
+
+function getCalendarDayInTimeZone(now: Date, timeZone?: string | null): string {
+  const zone = timeZone?.trim();
+  if (zone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(now);
+      const part = (type: string) => parts.find((p) => p.type === type)?.value;
+      const year = part('year');
+      const month = part('month');
+      const day = part('day');
+      if (year && month && day) return `${year}-${month}-${day}`;
+    } catch {
+      // Invalid or unsupported destination zone: use the browser's local calendar.
+    }
+  }
+  return formatDateToIsoDay(now);
+}
+
+/**
+ * Resolves which itinerary day is today in the destination calendar.
+ * Today must be inside the trip's inclusive start/end bounds when those
+ * endpoints are known. Explicit day dates win; otherwise dates are derived
+ * from the trip start date with calendar arithmetic. Returns 'all' when
+ * today is not a known itinerary day (before/after the trip or missing dates).
+ */
+export function resolveInitialTripDay(
+  startDate: string | null | undefined,
+  endDate: string | null | undefined,
+  days: ReadonlyArray<ItineraryDayDate> | null | undefined,
+  timeZone?: string | null,
+  now: Date = new Date()
+): number | 'all' {
+  if (!Array.isArray(days) || days.length === 0) return 'all';
+
+  const today = getCalendarDayInTimeZone(now, timeZone);
+  const start = normalizeCalendarDay(startDate);
+  const end = normalizeCalendarDay(endDate);
+
+  if ((start && today < start) || (end && today > end)) return 'all';
+
+  for (let index = 0; index < days.length; index++) {
+    const day = days[index];
+    const dayNumber = day.day ?? index + 1;
+    const date =
+      normalizeCalendarDay(day.date) ??
+      (start ? addCalendarDays(start, dayNumber - 1) : null);
+    if (date === today) return dayNumber;
+  }
+
+  return 'all';
+}
+
 export function getTripStatus(trip: Trip, now: Date = new Date()): TripStatus {
   if (isTripCompleted(trip)) {
     return 'COMPLETED';
