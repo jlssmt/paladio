@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -217,3 +217,174 @@ async def test_update_expense_sets_and_validates_expense_date(monkeypatch):
 
     assert not invalid.ok
     assert "YYYY-MM-DD" in invalid.error
+
+
+@pytest.mark.asyncio
+async def test_add_expense_against_real_service_signature(monkeypatch, participants):
+    """Autospec rejects kwargs the service does not accept (regression: notes)."""
+    monkeypatch.setattr(
+        expense_tools,
+        "get_user_context",
+        AsyncMock(return_value=_user_context(_FakeSession(participants[0]))),
+    )
+    monkeypatch.setattr(expense_tools, "log_agent_action", AsyncMock())
+    splits = [
+        {"participant_id": "part_me", "percentage": 50.0},
+        {"participant_id": "part_friend", "percentage": 50.0},
+    ]
+
+    with patch.object(
+        expense_tools.ExpenseService,
+        "add_expense",
+        autospec=True,
+        return_value=_expense(expense_date="2026-12-04"),
+    ) as fake_add:
+        result = await expense_tools.add_expense(
+            trip_id="trip_1",
+            amount=1064.0,
+            description="Grab airport to hotel",
+            currency="THB",
+            category="transport",
+            split_type="percentage",
+            splits=splits,
+            excluded_participant_ids=["part_partner"],
+            expense_date="2026-12-04",
+        )
+
+    assert result.ok
+    kwargs = fake_add.await_args.kwargs
+    assert kwargs["payer_id"] == "part_me"
+    assert kwargs["expense_date"] == "2026-12-04"
+    assert kwargs["split_type"] == "percentage"
+    assert kwargs["splits"] == splits
+    assert kwargs["excluded_participant_ids"] == ["part_partner"]
+    assert "notes" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_update_expense_against_real_service_signature(monkeypatch):
+    """Autospec rejects kwargs the service does not accept (regression: notes)."""
+    monkeypatch.setattr(
+        expense_tools,
+        "get_user_context",
+        AsyncMock(return_value=_user_context(_FakeSession(None))),
+    )
+    monkeypatch.setattr(expense_tools, "log_agent_action", AsyncMock())
+    splits = [{"participant_id": "part_me", "amount": 500.0}]
+
+    with patch.object(
+        expense_tools.ExpenseService,
+        "update_expense",
+        autospec=True,
+        return_value=_expense(expense_date="2026-12-04", split_type="custom"),
+    ) as fake_update:
+        result = await expense_tools.update_expense(
+            trip_id="trip_1",
+            expense_id="exp_1",
+            amount=500.0,
+            description="Grab airport to hotel",
+            category="transport",
+            expense_date="2026-12-04",
+            split_type="custom",
+            splits=splits,
+            excluded_participant_ids=["part_friend"],
+        )
+
+    assert result.ok
+    kwargs = fake_update.await_args.kwargs
+    assert kwargs["expense_date"] == "2026-12-04"
+    assert kwargs["split_type"] == "custom"
+    assert kwargs["splits"] == splits
+    assert kwargs["excluded_participant_ids"] == ["part_friend"]
+    assert "notes" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_convert_currency_against_real_engine_signature(monkeypatch):
+    """Autospec rejects kwargs the engine does not accept (regression: rates)."""
+    monkeypatch.setattr(
+        expense_tools, "fetch_live_rates", AsyncMock(return_value={"THB": 0.026})
+    )
+
+    with patch.object(
+        expense_tools,
+        "engine_convert_currency",
+        autospec=True,
+        return_value=27.66,
+    ) as fake_convert:
+        result = await expense_tools.convert_currency(
+            amount=1064.0, from_currency="EUR", to_currency="THB"
+        )
+
+    assert result.ok
+    assert fake_convert.call_args.kwargs == {"custom_rate": 0.026}
+    assert result.data["converted_amount"] == 27.66
+    assert result.data["exchange_rate"] == pytest.approx(27.66 / 1064.0)
+
+
+@pytest.mark.asyncio
+async def test_convert_currency_missing_target_rate_is_not_one_to_one(monkeypatch):
+    """A base-only rate table must not silently report a 1:1 conversion."""
+    monkeypatch.setattr(expense_tools, "fetch_live_rates", AsyncMock(return_value={}))
+    monkeypatch.setattr(expense_tools, "get_cached_rate", lambda *args, **kwargs: None)
+
+    with patch.object(
+        expense_tools,
+        "engine_convert_currency",
+        autospec=True,
+        return_value=1064.0,
+    ):
+        result = await expense_tools.convert_currency(
+            amount=1064.0, from_currency="EUR", to_currency="THB"
+        )
+
+    assert not result.ok
+    assert "No exchange rate available" in result.error
+    assert result.data is None
+
+
+@pytest.mark.asyncio
+async def test_convert_currency_engine_rate_error_returns_clear_failure(monkeypatch):
+    from app.engine.currency import CurrencyRateError
+
+    monkeypatch.setattr(expense_tools, "fetch_live_rates", AsyncMock(return_value={}))
+    with patch.object(
+        expense_tools,
+        "engine_convert_currency",
+        autospec=True,
+        side_effect=CurrencyRateError("rate lookup failed"),
+    ):
+        result = await expense_tools.convert_currency(
+            amount=1064.0, from_currency="EUR", to_currency="THB"
+        )
+
+    assert not result.ok
+    assert result.error == "rate lookup failed"
+
+
+@pytest.mark.asyncio
+async def test_convert_currency_zero_amount_and_same_currency(monkeypatch):
+    """The displayed rate derivation must not divide by zero or fudge same-currency."""
+    monkeypatch.setattr(
+        expense_tools,
+        "fetch_live_rates",
+        AsyncMock(return_value={"EUR": 1.0, "THB": 0.026}),
+    )
+
+    with patch.object(
+        expense_tools,
+        "engine_convert_currency",
+        autospec=True,
+        side_effect=[0.0, 100.0],
+    ):
+        zero = await expense_tools.convert_currency(
+            amount=0.0, from_currency="EUR", to_currency="THB"
+        )
+        same = await expense_tools.convert_currency(
+            amount=100.0, from_currency="EUR", to_currency="EUR"
+        )
+
+    assert zero.ok
+    assert zero.data["exchange_rate"] == 0.026
+    assert same.ok
+    assert same.data["exchange_rate"] == 1.0

@@ -13,7 +13,9 @@ from app.mcp.audit import log_agent_action
 from app.mcp.schemas import ToolResult
 from app.mcp.proposals import create_proposal
 from app.engine.currency import (
+    CurrencyRateError,
     fetch_live_rates,
+    get_cached_rate,
     convert_currency as engine_convert_currency,
 )
 
@@ -102,7 +104,6 @@ async def add_expense(
     split_type: str = "equal",  # 'equal', 'percentage', 'custom', 'exclude-participant'
     splits: list[dict[str, Any]] | None = None,
     excluded_participant_ids: list[str] | None = None,
-    notes: str | None = None,
     expense_date: str | None = None,
     ctx: Context | None = None,
 ) -> ToolResult:
@@ -161,7 +162,6 @@ async def add_expense(
         split_type=split_type,
         splits=splits,
         excluded_participant_ids=excluded_participant_ids,
-        notes=notes,
         expense_date=expense_date,
     )
 
@@ -187,7 +187,6 @@ async def update_expense(
     amount: float | None = None,
     description: str | None = None,
     category: str | None = None,
-    notes: str | None = None,
     expense_date: str | None = None,
     split_type: str | None = None,
     splits: list[dict[str, Any]] | None = None,
@@ -216,7 +215,6 @@ async def update_expense(
         amount=amount,
         description=description,
         category=category,
-        notes=notes,
         expense_date=expense_date,
         split_type=split_type,
         splits=splits,
@@ -366,17 +364,41 @@ async def convert_currency(
     ctx: Context | None = None,
 ) -> ToolResult:
     """Converts money amount between fiat currencies using live exchange rates or air-gapped snapshot."""
-    rates = await fetch_live_rates(from_currency)
-    converted = engine_convert_currency(amount, from_currency, to_currency, rates=rates)
+    from_c = from_currency.upper()
+    to_c = to_currency.upper()
+    rates = await fetch_live_rates(from_c)
+    target_rate = rates.get(to_c)
+    try:
+        converted = engine_convert_currency(
+            amount, from_c, to_c, custom_rate=target_rate
+        )
+    except CurrencyRateError as exc:
+        return ToolResult(
+            ok=False,
+            summary=f"Could not convert {amount:.2f} {from_c} to {to_c}.",
+            error=str(exc),
+        )
 
-    rate = rates.get(to_currency.upper(), 1.0)
+    if from_c == to_c:
+        rate = 1.0
+    else:
+        if target_rate is None:
+            target_rate = get_cached_rate(from_c, to_c, auto_fetch=False)
+        if target_rate is None:
+            return ToolResult(
+                ok=False,
+                summary=f"Could not convert {amount:.2f} {from_c} to {to_c}.",
+                error=f"No exchange rate available for {from_c} to {to_c}.",
+            )
+        rate = converted / amount if amount else target_rate
+
     return ToolResult(
         ok=True,
-        summary=f"{amount:.2f} {from_currency.upper()} = {converted:.2f} {to_currency.upper()} (rate: {rate:.4f})",
+        summary=f"{amount:.2f} {from_c} = {converted:.2f} {to_c} (rate: {rate:.4f})",
         data={
             "amount": amount,
-            "from_currency": from_currency.upper(),
-            "to_currency": to_currency.upper(),
+            "from_currency": from_c,
+            "to_currency": to_c,
             "converted_amount": round(converted, 2),
             "exchange_rate": rate,
         },
