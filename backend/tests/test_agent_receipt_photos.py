@@ -71,6 +71,146 @@ def test_receipt_history_survives_missing_amount():
     assert history == "[Receipt photo: IMG_1234]"
 
 
+def test_receipt_history_marks_unknown_currency():
+    receipt = _receipt(
+        amount=18.4,
+        currency=None,
+        description="Blue Harbour",
+        expense_date="2026-11-07",
+    )
+
+    history = build_receipt_history([receipt], "")
+
+    assert history == "[Receipt: 18.40 (currency unknown), Blue Harbour, 2026-11-07]"
+
+
+def test_scan_expense_receipt_printed_only_keeps_printed_fields():
+    text = (
+        "BLUE HARBOUR RESTAURANT\n" "PASTA 12.00\n" "TOTAL USD 18.40\n" "07/11/2026\n"
+    )
+
+    parsed = scan_expense_receipt(
+        b"",
+        "receipt.jpg",
+        "THB",
+        raw_text=text,
+        printed_only=True,
+    )
+
+    assert parsed["amount"] == 18.4
+    assert parsed["currency"] == "USD"
+    assert parsed["category"] == "food"
+    assert parsed["expense_date"] == "2026-11-07"
+
+
+def test_scan_expense_receipt_printed_only_leaves_missing_fields_unknown():
+    text = (
+        "NORTH PIER\n"
+        "ITEM A 3.50\n"
+        "ITEM B 4.50\n"
+        "SUBTOTAL 8.00\n"
+        "BARCODE 0042\n"
+        "TIP 1.00\n"
+    )
+
+    parsed = scan_expense_receipt(
+        b"",
+        "receipt.jpg",
+        "THB",
+        raw_text=text,
+        printed_only=True,
+    )
+
+    assert parsed["amount"] is None
+    assert parsed["currency"] == ""
+    assert parsed["category"] == "other"
+    assert "Could not detect receipt total amount." in parsed["warnings"]
+    assert not any("highest amount" in warning for warning in parsed["warnings"])
+
+
+def test_scan_expense_receipt_default_keeps_wallet_fallback_behavior():
+    text = (
+        "NORTH PIER\n"
+        "ITEM A 3.50\n"
+        "ITEM B 4.50\n"
+        "SUBTOTAL 8.00\n"
+        "BARCODE 0042\n"
+        "TIP 1.00\n"
+    )
+
+    parsed = scan_expense_receipt(
+        b"",
+        "receipt.jpg",
+        "THB",
+        raw_text=text,
+    )
+
+    assert parsed["amount"] == 8.0
+    assert parsed["currency"] == "THB"
+    assert parsed["category"] == "food"
+
+
+@pytest.mark.asyncio
+async def test_scan_receipt_uploads_no_readable_text_keeps_fields_unknown(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "app.agent.attachments.get_temp_upload",
+        AsyncMock(return_value=(b"png", "IMG_0042.jpg", "image/jpeg")),
+    )
+    monkeypatch.setattr(
+        "app.agent.attachments.delete_temp_upload", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(
+        "app.agent.attachments.extract_receipt_text", MagicMock(return_value="")
+    )
+
+    receipts = await scan_receipt_uploads("trip_1", "user_1", ["upload_1"])
+    context = build_receipt_context(receipts, "Please add this receipt")
+
+    assert receipts[0].amount is None
+    assert receipts[0].currency is None
+    assert "amount=unknown; currency=unknown" in context
+    assert "(no readable text)" in context
+    assert "ask the user for it" in context
+    assert "EUR" not in context
+    assert "THB" not in context
+
+
+@pytest.mark.asyncio
+async def test_scan_receipt_uploads_does_not_treat_largest_number_as_total(
+    monkeypatch,
+):
+    text = (
+        "NORTH PIER\n"
+        "ITEM A 3.50\n"
+        "ITEM B 4.50\n"
+        "SUBTOTAL 8.00\n"
+        "BARCODE 0042\n"
+        "TIP 1.00\n"
+    )
+    monkeypatch.setattr(
+        "app.agent.attachments.get_temp_upload",
+        AsyncMock(return_value=(b"png", "IMG_0043.jpg", "image/jpeg")),
+    )
+    monkeypatch.setattr(
+        "app.agent.attachments.delete_temp_upload", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(
+        "app.agent.attachments.extract_receipt_text", MagicMock(return_value=text)
+    )
+
+    receipts = await scan_receipt_uploads("trip_1", "user_1", ["upload_1"])
+    context = build_receipt_context(receipts, "Please add this receipt")
+
+    assert receipts[0].amount is None
+    assert receipts[0].currency is None
+    assert receipts[0].category == "other"
+    assert "amount=unknown; currency=unknown" in context
+    assert "category=food" not in context
+    assert "used highest amount detected" not in context
+
+
 def test_scan_expense_receipt_with_supplied_text_skips_ocr(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("OCR must not run when raw_text is supplied")
@@ -115,9 +255,7 @@ async def test_scan_receipt_uploads_ocrs_once_and_deletes_temp(monkeypatch):
         "app.agent.attachments.scan_expense_receipt", scan_expense_receipt_mock
     )
 
-    receipts = await scan_receipt_uploads(
-        "trip_1", "user_1", ["upload_1"], fallback_currency="THB"
-    )
+    receipts = await scan_receipt_uploads("trip_1", "user_1", ["upload_1"])
 
     assert len(receipts) == 1
     assert receipts[0].amount == 1064.0
@@ -125,6 +263,7 @@ async def test_scan_receipt_uploads_ocrs_once_and_deletes_temp(monkeypatch):
     assert scan_expense_receipt_mock.call_args.kwargs["raw_text"] == (
         "GRAB TOTAL THB 1,064.00"
     )
+    assert scan_expense_receipt_mock.call_args.kwargs["printed_only"] is True
     delete_temp_upload.assert_awaited_once_with("upload_1", "trip_1", "user_1")
 
 

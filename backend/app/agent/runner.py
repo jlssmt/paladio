@@ -338,7 +338,6 @@ class TripAgentRunner:
                     trip_id=trip_id,
                     user_id=user.id,
                     upload_ids=attachment_ids or [],
-                    fallback_currency=expenses_currency or "EUR",
                 )
             except AttachmentError as exc:
                 yield AgentServerEvent(
