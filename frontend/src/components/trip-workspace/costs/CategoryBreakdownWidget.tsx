@@ -131,6 +131,7 @@ export function CategoryBreakdownWidget({ items, currency = 'EUR' }: CategoryBre
 
   return (
     <div
+      data-testid="costs-category-card"
       style={{
         background: 'var(--color-surface-card)',
         border: '1px solid var(--color-border)',
@@ -144,6 +145,8 @@ export function CategoryBreakdownWidget({ items, currency = 'EUR' }: CategoryBre
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '8px',
+          flexWrap: 'wrap',
           marginBottom: '16px',
         }}
       >
