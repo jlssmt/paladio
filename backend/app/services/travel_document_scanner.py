@@ -760,6 +760,23 @@ def parse_flixbus_ticket(text: str, trip_start_year: int) -> TravelDocumentDraft
     )
 
 
+def _departure_hour_is_real(
+    text: str, dep_hour: str | None, dep_match: re.Match[str] | None
+) -> bool:
+    if not dep_hour:
+        return False
+    if dep_match is not None:
+        return True
+    # The fallback may pick a date fragment or amount. Only trust an
+    # unambiguous colon time that normalizes to the selected departure hour.
+    for token in re.findall(
+        r"\b([0-2]?\d:[0-5]\d(?:\s*(?:am|pm))?)\b", text, re.IGNORECASE
+    ):
+        if normalize_time_str(token) == dep_hour:
+            return True
+    return False
+
+
 def classify_text_document(
     text: str, trip_start_year: int = 2026
 ) -> TravelDocumentDraft:
@@ -810,6 +827,9 @@ def classify_text_document(
                     "flight_number": 0.95,
                 }
             )
+            if bcbp_parsed["flight_date"] and not dep_h:
+                # start_time falls back to 10:00 when the pass carries only a date.
+                conf["start_time"] = 0
             details, update_eligible = _flight_details_for_scan_update(text)
             return TravelDocumentDraft(
                 ticket_type="flight",
@@ -1285,6 +1305,9 @@ def classify_text_document(
 
         title = f"{flight_num or 'Flight'} {orig or orig_city or 'Flight'} → {dest or dest_city or 'Arrival'}"
         conf.update({"ticket_type": 0.85, "title": 0.8})
+        if date_found and not _departure_hour_is_real(text, dep_hour, dep_m):
+            # start_time is synthesized (10:00 or a non-departure token).
+            conf["start_time"] = 0
         details, update_eligible = _flight_details_for_scan_update(text)
         return TravelDocumentDraft(
             ticket_type="flight",
@@ -1494,13 +1517,24 @@ def classify_text_document(
             re.IGNORECASE,
         )
         hotel_price = float(price_m.group(2).replace(",", ".")) if price_m else None
-        currency_token = price_m.group(1).upper() if price_m and price_m.group(1) else ""
+        currency_token = (
+            price_m.group(1).upper() if price_m and price_m.group(1) else ""
+        )
         hotel_currency = {
             "€": "EUR",
             "£": "GBP",
-        }.get(currency_token, currency_token if re.fullmatch(r"[A-Z]{3}", currency_token) else None)
+        }.get(
+            currency_token,
+            currency_token if re.fullmatch(r"[A-Z]{3}", currency_token) else None,
+        )
 
         conf.update({"ticket_type": 0.85, "title": 0.75})
+        if check_in_date and not lbl_cin_hour:
+            # check-in time falls back to 15:00 when only a date was extracted.
+            conf["start_time"] = 0
+        if check_out_date and not lbl_cout_hour:
+            # check-out time falls back to 11:00 when only a date was extracted.
+            conf["end_time"] = 0
         if access_code:
             conf["access_code"] = 0.95
         return TravelDocumentDraft(
@@ -1538,6 +1572,9 @@ def classify_text_document(
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         title = lines[0][:60] if lines else "Museum & Attraction Pass"
         conf.update({"ticket_type": 0.8, "title": 0.7})
+        if date_found:
+            # Rules-based attraction scans always synthesize 10:00 from the date.
+            conf["start_time"] = 0
         return TravelDocumentDraft(
             ticket_type="attraction",
             title=title,
@@ -1551,6 +1588,9 @@ def classify_text_document(
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         title = lines[0][:60] if lines else "Transit Ticket"
         conf.update({"ticket_type": 0.8, "title": 0.7})
+        if date_found:
+            # Rules-based transit scans always synthesize 08:00 from the date.
+            conf["start_time"] = 0
         return TravelDocumentDraft(
             ticket_type="transit",
             title=title,

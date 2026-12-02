@@ -25,7 +25,13 @@ import { TicketDetailModal } from './modals/TicketDetailModal';
 import { ScanReviewItem, ScanReviewModal } from './modals/ScanReviewModal';
 import { EmptyState } from '@/components/EmptyState';
 import { TICKET_TYPE_CONFIG } from '@/lib/wallet/ticketTypeConfig';
-import { groupScanDrafts, matchScanTicket, planScanUpdates, proposeScanUpdate } from '@/lib/wallet/scanTicketUpdate';
+import {
+  groupScanDrafts,
+  matchScanTicket,
+  planScanUpdates,
+  proposeScanUpdate,
+  selectScanTicketFields,
+} from '@/lib/wallet/scanTicketUpdate';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface TripWalletViewProps {
@@ -108,7 +114,7 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
         if (ticket && suitable.length === 1 && (suitable[0].upload_id ?? response.upload_id)) {
           const draft = { ...suitable[0], source_filename: file.name };
           const update = proposeScanUpdate(ticket, draft);
-          if (update.preview.length > 0) {
+          if (update.changes.length > 0) {
             confirmedScanTickets.current.clear();
             setScanReview({ response, items: [{ draft, update }], allowTicketAssignment: false });
             setIsScanReviewOpen(true);
@@ -147,18 +153,20 @@ export function TripWalletView({ tripId, itinerary }: TripWalletViewProps) {
   const handleConfirmScanDraft = async (
     { draft: d, update, manuallyAssigned }: ScanReviewItem,
     uploadId?: string,
-    applyFields = true,
+    selectedFieldKeys: string[] = [],
   ) => {
     const draftUploadId = d.upload_id ?? uploadId;
     if (update) {
       if (!draftUploadId) throw new Error(t('wallet.err_save_ticket'));
       const { ticket } = update;
       const current = confirmedScanTickets.current.get(ticket.id) ?? ticket;
-      if (!manuallyAssigned && !matchScanTicket(d, [current])) throw new Error(t('wallet.err_save_ticket'));
+      if (!manuallyAssigned && !confirmedScanTickets.current.has(ticket.id)
+        && !matchScanTicket(d, [current])) throw new Error(t('wallet.err_save_ticket'));
+      const selectedUpdate = selectScanTicketFields(update, selectedFieldKeys);
       for (const uploadId of d.upload_ids ?? [draftUploadId]) {
         const latest = confirmedScanTickets.current.get(ticket.id) ?? current;
         const saved = await applyScanUpdate(
-          applyFields ? update : { ...update, fields: {} },
+          selectedUpdate,
           uploadId,
           latest.updated_at,
         );

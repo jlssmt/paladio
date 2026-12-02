@@ -3,7 +3,7 @@ import { TripWalletView } from '../../src/components/trip-workspace/wallet/TripW
 import type { TripTicket } from '../../src/hooks/useTripTickets';
 import { groupScanDrafts, matchScanTicket, planScanUpdates, proposeScanUpdate } from '../../src/lib/wallet/scanTicketUpdate';
 
-const ticket = {
+const ticket: TripTicket = {
   id: 'alice',
   trip_id: 'scan-update',
   ticket_type: 'flight',
@@ -14,7 +14,14 @@ const ticket = {
   start_time: '2026-07-12T06:30:00Z',
   start_tz: 'America/Los_Angeles',
   price: 200,
-  status: 'confirmed' as const,
+  status: 'confirmed',
+  source: 'manual',
+  user_modified: false,
+  visibility: 'trip',
+  pinned: false,
+  drift: false,
+  created_at: '2026-01-01T10:00:00Z',
+  attachments: [],
   metadata: { flight_number: 'LH 00123', origin_iata: 'LAX', destination_iata: 'FRA', terminal: 'T1' },
   updated_at: '2026-01-01T10:00:00Z',
 };
@@ -27,7 +34,7 @@ const draft = {
   reference_code: 'shared',
   start_time: '2026-07-11T23:30:00',
   seat_or_room: '9A',
-  barcode_value: 'example-code',
+  barcode_value: 'synthetic-test-barcode',
   barcode_format: 'aztec',
   price: 30,
   metadata: { flight_number: 'lh123', gate: 'A15', terminal: 'T2', boarding_time: '23:00' },
@@ -183,21 +190,146 @@ test('only groups same traveler, flight, local day, route and compatible referen
   expect(conflictingPrices[0].draft.warnings).toContain('wallet.scan_conflicting_fields_omitted');
 });
 
-test('previews a complete hotel price pair but never assumes currency or replaces a price', () => {
+test('previews a complete hotel price pair and marks an existing price for confirmation', () => {
   expect(matchScanTicket(hotelDraft, [hotelTicket])?.id).toBe(hotelTicket.id);
   const update = proposeScanUpdate(hotelTicket, hotelDraft);
-  expect(update.fields).toMatchObject({ price: 125.5, currency: 'USD' });
-  expect(update.preview).toContainEqual({
-    label: 'wallet.field_price_paid',
-    value: '125.50 USD',
+  expect(update.changes).toContainEqual(expect.objectContaining({
+    key: 'price',
+    oldValue: '—',
+    newValue: '125.50 USD',
+    overwrite: false,
+    fields: { price: 125.5, currency: 'USD' },
+  }));
+
+  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: null }).changes
+    .some(({ key }) => key === 'price')).toBe(false);
+  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: 'JPY' }).changes)
+    .toContainEqual(expect.objectContaining({ key: 'price', fields: { price: 0, currency: 'JPY' } }));
+
+  const replacement = proposeScanUpdate({ ...hotelTicket, price: 200 }, hotelDraft).changes
+    .find(({ key }) => key === 'price');
+  expect(replacement).toMatchObject({
+    oldValue: '200.00 EUR',
+    newValue: '125.50 USD',
+    overwrite: true,
+  });
+  expect(proposeScanUpdate({ ...hotelTicket, expense_id: 'expense-1' }, hotelDraft).changes
+    .some(({ key }) => key === 'price')).toBe(false);
+});
+
+test('groups atomic fields and masks access codes and barcodes', () => {
+  const update = proposeScanUpdate({ ...ticket, access_code: 'synthetic-old-access-code' }, {
+    ...draft,
+    access_code: 'synthetic-access-code',
+    start_time: '2026-07-12T06:45:00Z',
+    start_tz: 'UTC',
   });
 
-  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: null }).fields)
-    .not.toHaveProperty('price');
-  expect(proposeScanUpdate(hotelTicket, { ...hotelDraft, price: 0, currency: 'JPY' }).fields)
-    .toMatchObject({ price: 0, currency: 'JPY' });
-  expect(proposeScanUpdate({ ...hotelTicket, price: 200 }, hotelDraft).fields)
-    .not.toHaveProperty('price');
+  const accessCode = update.changes.find(({ key }) => key === 'access_code');
+  expect(accessCode).toMatchObject({ newValue: '••••••', overwrite: true });
+  expect(accessCode?.newValue).not.toContain('synthetic-access-code');
+
+  const barcode = update.changes.find(({ key }) => key === 'barcode');
+  expect(barcode?.fields).toEqual({
+    barcode_value: 'synthetic-test-barcode',
+    barcode_format: 'aztec',
+  });
+  expect(barcode?.newValue).toBe('•••••• (aztec)');
+  expect(barcode?.newValue).not.toContain('synthetic-test-barcode');
+
+  const start = update.changes.find(({ key }) => key === 'start_time');
+  expect(start?.fields).toHaveProperty('start_time');
+  expect(start?.fields).toHaveProperty('start_tz', 'UTC');
+  expect(start).toMatchObject({ overwrite: true });
+});
+
+test('skips scanner placeholder times when provenance says date-only and normalizes naive times', () => {
+  const withoutStart = { ...ticket, start_time: null, start_tz: null };
+  const flightDateOnly = {
+    ...draft,
+    start_time: '2026-07-12T10:00:00',
+    start_tz: null,
+    metadata: { ...draft.metadata, flight_departure_hour: null },
+  };
+  expect(proposeScanUpdate(withoutStart, flightDateOnly).changes
+    .some(({ key }) => key === 'start_time')).toBe(false);
+
+  const hotelWithoutStart = { ...hotelTicket, start_time: null, start_tz: null };
+  const hotelDateOnly = {
+    ...hotelDraft,
+    start_time: '2026-07-12T00:00:00',
+    start_tz: null,
+    metadata: { check_in_date: '2026-07-12' },
+  };
+  expect(proposeScanUpdate(hotelWithoutStart, hotelDateOnly).changes
+    .some(({ key }) => key === 'start_time')).toBe(false);
+
+  const synthesized = proposeScanUpdate(withoutStart, {
+    ...flightDateOnly,
+    metadata: { ...flightDateOnly.metadata, flight_departure_hour: '10:00' },
+    field_confidence: { start_time: 0 },
+  });
+  expect(synthesized.changes.some(({ key }) => key === 'start_time')).toBe(false);
+
+  const realTime = proposeScanUpdate(withoutStart, {
+    ...flightDateOnly,
+    metadata: { ...flightDateOnly.metadata, flight_departure_hour: '10:00' },
+  });
+  expect(realTime.changes.find(({ key }) => key === 'start_time')?.fields.start_time)
+    .toBe('2026-07-12T10:00:00.000Z');
+
+  const explicitMidnight = proposeScanUpdate(withoutStart, {
+    ...flightDateOnly,
+    start_time: '2026-07-12T00:00:00',
+    metadata: { ...flightDateOnly.metadata, flight_departure_hour: '00:00' },
+  });
+  expect(explicitMidnight.changes.find(({ key }) => key === 'start_time')?.fields.start_time)
+    .toBe('2026-07-12T00:00:00.000Z');
+
+  const invalidZone = proposeScanUpdate(
+    { ...ticket, start_tz: 'Not/A_Zone' },
+    { ...draft, start_time: '2026-07-12T06:45:00Z', start_tz: 'UTC' },
+  );
+  expect(invalidZone.changes.find(({ key }) => key === 'start_time')).toBeDefined();
+});
+
+test('preserves explicit scanned offsets across a repeated DST hour', () => {
+  const berlinTicket = {
+    ...ticket,
+    start_time: '2026-10-25T02:30:00+02:00',
+    start_tz: 'Europe/Berlin',
+  };
+  const scan = {
+    ...draft,
+    start_time: '2026-10-25T02:30:00+01:00',
+    start_tz: 'Europe/Berlin',
+    metadata: { ...draft.metadata, flight_departure_hour: '02:30' },
+  };
+
+  const change = proposeScanUpdate(berlinTicket, scan).changes
+    .find(({ key }) => key === 'start_time');
+  expect(change?.fields.start_time).toBe('2026-10-25T01:30:00.000Z');
+  expect(change?.oldValue).toBe('2026-10-25 02:30 · Europe/Berlin (UTC+02:00)');
+  expect(change?.newValue).toBe('2026-10-25 02:30 · Europe/Berlin (UTC+01:00)');
+
+  const sameInstant = proposeScanUpdate(berlinTicket, {
+    ...scan,
+    start_time: '2026-10-25T02:30:00+02:00',
+  });
+  expect(sameInstant.changes.some(({ key }) => key === 'start_time')).toBe(false);
+
+  const offsetlessSame = proposeScanUpdate(berlinTicket, {
+    ...scan,
+    start_time: '2026-10-25T02:30:00',
+  });
+  expect(offsetlessSame.changes.some(({ key }) => key === 'start_time')).toBe(false);
+
+  const offsetlessChanged = proposeScanUpdate(berlinTicket, {
+    ...scan,
+    start_time: '2026-10-25T02:45:00',
+  });
+  expect(offsetlessChanged.changes.find(({ key }) => key === 'start_time')?.fields.start_time)
+    .toBe('2026-10-25T00:45:00.000Z');
 });
 
 test('proposes only missing hotel Wi-Fi fields and compares secrets before masking previews', () => {
@@ -206,12 +338,14 @@ test('proposes only missing hotel Wi-Fi fields and compares secrets before maski
     metadata: { wifi_ssid: 'Synthetic Guest Network', wifi_password: 'TEST_ONLY_WIFI_VALUE' },
   };
   const update = proposeScanUpdate(hotelTicket, first);
-  expect(update.fields.metadata).toEqual(first.metadata);
-  expect(update.preview).toContainEqual({
-    label: 'wallet.field_wifi_password',
-    value: '••••••••',
-  });
-  expect(JSON.stringify(update.preview)).not.toContain('TEST_ONLY_WIFI_VALUE');
+  expect(update.changes.find(({ key }) => key === 'metadata.wifi_ssid')?.fields.metadata)
+    .toEqual({ wifi_ssid: 'Synthetic Guest Network' });
+  expect(update.changes.find(({ key }) => key === 'metadata.wifi_password')?.fields.metadata)
+    .toEqual({ wifi_password: 'TEST_ONLY_WIFI_VALUE' });
+  expect(update.changes.find(({ key }) => key === 'metadata.wifi_password')?.newValue)
+    .toBe('••••••••');
+  expect(JSON.stringify(update.changes.map(({ oldValue, newValue }) => ({ oldValue, newValue }))))
+    .not.toContain('TEST_ONLY_WIFI_VALUE');
   expect(planScanUpdates([
     first,
     { ...first, metadata: { ...first.metadata, wifi_password: 'OTHER_TEST_ONLY_VALUE' } },
@@ -221,7 +355,7 @@ test('proposes only missing hotel Wi-Fi fields and compares secrets before maski
     ...hotelTicket,
     metadata: { wifi_ssid: 'Existing Network', wifi_password: 'EXISTING_TEST_VALUE' },
   }, first);
-  expect(occupied.fields.metadata).toBeUndefined();
+  expect(occupied.changes.some(({ key }) => key.startsWith('metadata.wifi_'))).toBe(false);
 });
 
 test.beforeEach(async ({ page }) => {
@@ -493,11 +627,13 @@ test('previews a local-date flight update, creates unmatched and ambiguous draft
   await wallet.locator('input[type=file]').first().setInputFiles([file('alice.pdf'), file('check-in.pdf'), file('other.pdf')]);
   const review = page.getByRole('dialog');
   await expect(review.getByText('Update existing ticket: Alice’s booking')).toHaveCount(2);
-  await expect(review.getByText('9A', { exact: true })).toBeVisible();
-  await expect(review.getByText('A15', { exact: true })).toHaveCount(2);
-  await expect(review.getByText('23:00', { exact: true })).toBeVisible();
-  await expect(review.getByText('example-code', { exact: true })).toBeVisible();
-  await expect(review.getByText('T2', { exact: true })).toHaveCount(0);
+  await expect(review.getByText('— → 9A', { exact: true })).toBeVisible();
+  await expect(review.getByText('— → A15', { exact: true })).toHaveCount(2);
+  await expect(review.getByText('— → 23:00', { exact: true })).toBeVisible();
+  await expect(review.getByText('— → •••••• (aztec)', { exact: true })).toBeVisible();
+  await expect(review.getByText('synthetic-test-barcode', { exact: true })).toHaveCount(0);
+  await expect(review.getByText('T1 → T2')).toBeVisible();
+  await expect(review.getByRole('checkbox', { name: 'TERMINAL' })).not.toBeChecked();
   expect(updates).toHaveLength(0);
   expect(creates).toHaveLength(0);
 
@@ -513,7 +649,7 @@ test('previews a local-date flight update, creates unmatched and ambiguous draft
     upload_id: 'alice-upload',
     expected_updated_at: ticket.updated_at,
     seat_or_room: '9A',
-    barcode_value: 'example-code',
+    barcode_value: 'synthetic-test-barcode',
     barcode_format: 'aztec',
     metadata: { gate: 'A15', boarding_time: '23:00' },
   }, {
@@ -582,10 +718,12 @@ test('manual assignment attaches to a same-type ticket without updating it or cr
   await expect(assignment).toHaveValue('');
   await assignment.selectOption(target.id);
   await expect(review.getByText('Update existing ticket: Manually selected flight')).toBeVisible();
-  await expect(review.getByText('B20', { exact: true })).toBeVisible();
-  const applyFields = review.getByRole('checkbox', { name: 'Apply extracted fields to this ticket (draft #1)' });
-  await expect(applyFields).toBeChecked();
-  await applyFields.uncheck();
+  await expect(review.getByText('— → B20', { exact: true })).toBeVisible();
+  await expect(review.getByRole('checkbox', { name: 'SEAT / ROOM' })).toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'GATE' })).toBeChecked();
+  for (const name of ['SEAT / ROOM', 'GATE', 'BARCODE / QR PAYLOAD (ENCRYPTED AT REST)']) {
+    await review.getByRole('checkbox', { name }).uncheck();
+  }
   await review.getByRole('button', { name: 'CONFIRM ATTACHMENTS (1)' }).click();
   await expect(review).toHaveCount(0);
   expect(updates).toEqual([{
@@ -641,7 +779,7 @@ test('manual hotel assignment previews masked Wi-Fi and confirms only missing fi
   await assignment.selectOption(target.id);
   await expect(review.getByText(`Update existing ticket: ${target.title}`)).toBeVisible();
   await expect(review.getByText('Synthetic Guest Network')).toBeVisible();
-  await expect(review.getByText('••••••••', { exact: true })).toBeVisible();
+  await expect(review.getByText('— → ••••••••', { exact: true })).toBeVisible();
   await expect(review.getByText('TEST_ONLY_WIFI_VALUE', { exact: true })).toHaveCount(0);
   await review.getByRole('button', { name: 'CONFIRM UPDATES (1)' }).click();
   await expect(review).toHaveCount(0);
@@ -696,17 +834,18 @@ test('card attachment previews only the matching segment and retains plain attac
   const attach = card.getByLabel('+ ATTACH DOC');
   await attach.setInputFiles(file('segments.pdf'));
   const review = page.getByRole('dialog');
-  await expect(review.getByText('A15', { exact: true })).toBeVisible();
+  await expect(review.getByText('— → A15', { exact: true })).toBeVisible();
   await expect(review.getByText('Z99', { exact: true })).toHaveCount(0);
-  const applyFields = review.getByRole('checkbox', { name: 'Apply extracted fields to this ticket (draft #1)' });
-  await expect(applyFields).toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'SEAT / ROOM' })).toBeChecked();
   expect(updates).toHaveLength(0);
   expect(plainFiles).toEqual([]);
   await review.getByRole('button', { name: 'CANCEL' }).click();
   await expect(review).toHaveCount(0);
   expect(updates).toHaveLength(0);
   await attach.setInputFiles(file('segments.pdf'));
-  await review.getByRole('checkbox', { name: 'Apply extracted fields to this ticket (draft #1)' }).uncheck();
+  for (const name of ['SEAT / ROOM', 'GATE', 'BOARDING', 'BARCODE / QR PAYLOAD (ENCRYPTED AT REST)']) {
+    await review.getByRole('checkbox', { name }).uncheck();
+  }
   await expect(review.getByText('Attach the document without changing any fields.')).toBeVisible();
   await review.getByRole('button', { name: 'CONFIRM ATTACHMENTS (1)' }).click();
   await expect(card.getByRole('button', { name: 'segments.pdf' })).toBeVisible();
@@ -723,6 +862,74 @@ test('card attachment previews only the matching segment and retains plain attac
   }
   expect(plainFiles).toEqual(['unreadable.pdf', 'no-new-details.pdf']);
   expect(updates).toHaveLength(1);
+});
+
+test('per-field review preselects missing details, leaves existing changes unchecked, and masks secrets', async ({ mount, page }) => {
+  const target: TripTicket = {
+    ...ticket,
+    source: 'manual',
+    user_modified: false,
+    visibility: 'trip',
+    pinned: false,
+    drift: false,
+    created_at: ticket.updated_at,
+    attachments: [],
+    access_code: 'synthetic-old-access-code',
+    barcode_value: 'synthetic-old-barcode',
+    barcode_format: 'qr',
+    metadata: { ...ticket.metadata, terminal: 'T1' },
+  };
+  const scan = {
+    ...draft,
+    access_code: 'synthetic-new-access-code',
+    barcode_value: 'synthetic-new-barcode',
+    barcode_format: 'aztec',
+    metadata: { ...draft.metadata, terminal: 'T2' },
+  };
+  const updates: Array<Record<string, unknown>> = [];
+  await page.route('**/api/trips/field-review/tickets**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/scan')) {
+      return route.fulfill({ json: { upload_id: 'field-upload', drafts: [scan] } });
+    }
+    if (path.endsWith('/scan-update')) {
+      const body = request.postDataJSON();
+      updates.push(body);
+      return route.fulfill({ json: {
+        ...target,
+        barcode_value: body.barcode_value ?? target.barcode_value,
+        barcode_format: body.barcode_format ?? target.barcode_format,
+        updated_at: '2026-01-01T10:01:00Z',
+      } });
+    }
+    return route.fulfill({ json: [target] });
+  });
+
+  const wallet = await mount(<TripWalletView tripId="field-review" />);
+  await wallet.locator('input[type=file]').first().setInputFiles(file('field-review.pdf'));
+  const review = page.getByRole('dialog');
+  await expect(review.getByRole('checkbox', { name: 'SEAT / ROOM' })).toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'GATE' })).toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'DOOR ACCESS CODE / PIN' })).not.toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'BARCODE / QR PAYLOAD (ENCRYPTED AT REST)' })).not.toBeChecked();
+  await expect(review.getByRole('checkbox', { name: 'TERMINAL' })).not.toBeChecked();
+  await expect(review.getByText('•••••• (qr) → •••••• (aztec)')).toBeVisible();
+  await expect(review.getByText('synthetic-new-barcode')).toHaveCount(0);
+  await expect(review.getByText('synthetic-new-access-code')).toHaveCount(0);
+
+  await review.getByRole('checkbox', { name: 'SEAT / ROOM' }).uncheck();
+  await review.getByRole('checkbox', { name: 'GATE' }).uncheck();
+  await review.getByRole('checkbox', { name: 'BOARDING' }).uncheck();
+  await review.getByRole('checkbox', { name: 'BARCODE / QR PAYLOAD (ENCRYPTED AT REST)' }).check();
+  await review.getByRole('button', { name: 'CONFIRM UPDATES (1)' }).click();
+  await expect(review).toHaveCount(0);
+  expect(updates).toEqual([{
+    upload_id: 'field-upload',
+    expected_updated_at: target.updated_at,
+    barcode_value: 'synthetic-new-barcode',
+    barcode_format: 'aztec',
+  }]);
 });
 
 test('hotel scan previews amount and currency, supports attachment-only, and fills a missing price', async ({ mount, page }) => {
@@ -758,8 +965,8 @@ test('hotel scan previews amount and currency, supports attachment-only, and fil
   await wallet.locator('input[type=file]').first().setInputFiles(file('attach-only.pdf'));
   const review = page.getByRole('dialog');
   await expect(review.getByText('Update existing ticket: Hotel booking')).toBeVisible();
-  await expect(review.getByText('125.50 USD', { exact: true })).toBeVisible();
-  await review.getByRole('checkbox', { name: 'Apply extracted fields to this ticket (draft #1)' }).uncheck();
+  await expect(review.getByText('— → 125.50 USD', { exact: true })).toBeVisible();
+  await review.getByRole('checkbox', { name: 'PRICE (PAID)' }).uncheck();
   await review.getByRole('button', { name: 'CONFIRM ATTACHMENTS (1)' }).click();
   await expect(review).toHaveCount(0);
   expect(updates[0]).toEqual({
@@ -770,7 +977,7 @@ test('hotel scan previews amount and currency, supports attachment-only, and fil
 
   await wallet.locator('input[type=file]').first().setInputFiles(file('hotel-price.pdf'));
   const priceReview = page.getByRole('dialog');
-  await expect(priceReview.getByText('125.50 USD', { exact: true })).toBeVisible();
+  await expect(priceReview.getByText('— → 125.50 USD', { exact: true })).toBeVisible();
   await priceReview.getByRole('button', { name: 'CONFIRM UPDATES (1)' }).click();
   await expect(priceReview).toHaveCount(0);
   expect(updates[1]).toEqual({

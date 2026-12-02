@@ -12,6 +12,7 @@ Paladio extracts reservation metadata deterministically on your server using `zx
 2. Drag and drop `PDF`, `PNG`, `JPG`, `JPEG`, `WEBP`, `TXT`, or Apple Wallet `.pkpass` files into `WalletDropzone`, or click **+ ADD PASS** to enter details manually or paste raw email confirmation text.
 3. Review every extracted field (flight carrier, route, departure/arrival timestamps, PNR, seat, terminal/gate, venue, and decoded barcode payload) inside `ScanReviewModal`.
 4. Confirm the draft to save it to `trip_tickets` and attach original uploaded files to `trip_ticket_attachments` (persisted on disk under `WALLET_STORAGE_DIR`).
+5. When a document matches an existing ticket, review each field before saving: missing details are preselected, changes to existing values stay unchecked, and confirming with none selected only attaches the file.
 
 ## Supported ticket categories and specialized cards
 

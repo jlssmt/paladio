@@ -213,6 +213,10 @@ class TripTicketScanUpdate(BaseModel):
 
     upload_id: str = Field(min_length=1, max_length=64)
     expected_updated_at: str = Field(min_length=1, max_length=64)
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+    start_tz: str | None = Field(None, min_length=1, max_length=64)
+    end_tz: str | None = Field(None, min_length=1, max_length=64)
     seat_or_room: str | None = Field(None, min_length=1, max_length=64)
     access_code: str | None = Field(None, min_length=1)
     barcode_value: str | None = Field(None, min_length=1)
@@ -221,8 +225,13 @@ class TripTicketScanUpdate(BaseModel):
     currency: str | None = Field(None, max_length=3)
     metadata: dict[
         Literal[
-            "gate", "terminal", "boarding_time", "coach", "platform",
-            "wifi_ssid", "wifi_password",
+            "gate",
+            "terminal",
+            "boarding_time",
+            "coach",
+            "platform",
+            "wifi_ssid",
+            "wifi_password",
         ],
         str,
     ] = Field(default_factory=dict)
@@ -238,7 +247,20 @@ class TripTicketScanUpdate(BaseModel):
                 raise ValueError("Currency must be a 3-letter ISO code.")
         return value
 
-    @field_validator("seat_or_room", "access_code", "barcode_value")
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def normalize_scan_datetimes(cls, value: datetime | None) -> datetime | None:
+        # Scan payloads may send a wall time without an offset; treat it as UTC
+        # so idempotency comparisons and asyncpg bindings use aware datetimes.
+        return _comparable(value) if value is not None else value
+
+    @field_validator(
+        "start_tz",
+        "end_tz",
+        "seat_or_room",
+        "access_code",
+        "barcode_value",
+    )
     @classmethod
     def reject_blank_details(cls, value: str | None) -> str | None:
         if value is not None and not value.strip():
@@ -249,6 +271,20 @@ class TripTicketScanUpdate(BaseModel):
     def validate_scan_price_pair(self) -> "TripTicketScanUpdate":
         if (self.price is None) != (self.currency is None):
             raise ValueError("Scanned prices require an amount and currency.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_scan_times(self) -> "TripTicketScanUpdate":
+        if (
+            self.start_time
+            and self.end_time
+            and _comparable(self.end_time) < _comparable(self.start_time)
+        ):
+            raise ValueError("end_time must be greater than or equal to start_time")
+        if self.start_tz is not None and self.start_time is None:
+            raise ValueError("A scanned start time zone requires a start time.")
+        if self.end_tz is not None and self.end_time is None:
+            raise ValueError("A scanned end time zone requires an end time.")
         return self
 
 

@@ -36,7 +36,13 @@ from app.services.wallet_storage import (
 DUPLICATE_DOCUMENT = "wallet_duplicate_document"
 
 
-def _ticket_is_visible(visibility: str, created_by: str | None, user_id: str | None) -> bool:
+def _comparable_datetime(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _ticket_is_visible(
+    visibility: str, created_by: str | None, user_id: str | None
+) -> bool:
     return visibility != "private" or not created_by or created_by == user_id
 
 
@@ -455,19 +461,32 @@ async def apply_ticket_scan(
     current = serialize_ticket_model(ticket)
     fields = data.model_dump(
         include={
-            "seat_or_room", "access_code", "barcode_value", "barcode_format",
-            "price", "currency",
+            "start_time",
+            "end_time",
+            "start_tz",
+            "end_tz",
+            "seat_or_room",
+            "access_code",
+            "barcode_value",
+            "barcode_format",
+            "price",
+            "currency",
         },
         exclude_none=True,
     )
-    existing = {key: getattr(current, key) for key in fields}
+    existing = {}
+    for key in fields:
+        if key in {"start_time", "end_time"}:
+            existing[key] = getattr(ticket, key)
+        elif key == "price":
+            existing[key] = ticket.price
+        else:
+            existing[key] = getattr(current, key)
     field_pairs = [(key, existing[key], value) for key, value in fields.items()]
     metadata_pairs = [
         (current.metadata.get(key), value) for key, value in data.metadata.items()
     ]
     pairs = [(old, new) for _, old, new in field_pairs] + metadata_pairs
-    if data.price is not None:
-        pairs.extend(((current.price, data.price), (current.currency, data.currency)))
     # One staged document may be attached to many tickets, but only once to each.
     attachment_id = str(
         uuid.uuid5(uuid.NAMESPACE_URL, f"paladio:wallet:{ticket_id}:{data.upload_id}")
@@ -480,40 +499,56 @@ async def apply_ticket_scan(
             trip_id, user, upload[0], session, ticket_id=ticket_id
         )
 
-    price_conflict = data.price is not None and current.price is not None and (
-        current.price != data.price or current.currency != data.currency
-    )
-    if data.expected_updated_at != current.updated_at or price_conflict or any(
-        old and old != new
-        for key, old, new in field_pairs
-        if key not in {"price", "currency"}
-    ) or any(old and old != new for old, new in metadata_pairs):
+    if data.expected_updated_at != current.updated_at:
         raise HTTPException(
             status_code=409,
             detail="Ticket changed. Scan again to review the latest details.",
         )
 
-    if (data.barcode_format and not data.barcode_value) or (
+    if any(
+        key in data.metadata and current.metadata.get(key)
+        for key in ("wifi_ssid", "wifi_password")
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Ticket changed. Scan again to review the latest details.",
+        )
+
+    if data.price is not None and ticket.expense_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Ticket price is linked to an expense. Edit that expense instead.",
+        )
+
+    next_start = data.start_time if data.start_time is not None else ticket.start_time
+    next_end = data.end_time if data.end_time is not None else ticket.end_time
+    if (
+        next_start
+        and next_end
+        and _comparable_datetime(next_end) < _comparable_datetime(next_start)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="end_time must be greater than or equal to start_time",
+        )
+
+    if data.barcode_format and not data.barcode_value:
+        raise HTTPException(status_code=422, detail="Invalid scanned barcode details.")
+    if (
         data.barcode_value
-        and current.barcode_format
-        and data.barcode_format != current.barcode_format
+        and ticket.barcode_value
+        and ticket.barcode_format
+        and not data.barcode_format
     ):
         raise HTTPException(status_code=422, detail="Invalid scanned barcode details.")
 
     for key, value in fields.items():
-        if key == "price":
-            if existing[key] is None:
-                ticket.price = value
-        elif key == "currency":
-            if data.price is not None and current.price is None:
-                ticket.currency = value
-        elif not existing[key]:
-            if key in {"access_code", "barcode_value"}:
-                value = encrypt_wallet_secret(value)
-            setattr(ticket, key, value)
+        if key in {"access_code", "barcode_value"}:
+            value = encrypt_wallet_secret(value)
+        setattr(ticket, key, value)
     if data.metadata:
         ticket.ticket_metadata = {**current.metadata, **data.metadata}
-    if pairs:
+    if fields or data.metadata:
         ticket.user_modified = True
 
     if attached:

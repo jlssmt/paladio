@@ -4,7 +4,7 @@ import { useNotificationStore } from '@/stores/notificationStore';
 import { TicketType, TicketStatus } from '@/lib/wallet/ticketTypeConfig';
 import { getOfflineTickets, saveOfflineTickets } from '@/utils/offlineStore';
 import { useTranslation } from '@/hooks/useTranslation';
-import type { ScanTicketUpdate } from '@/lib/wallet/scanTicketUpdate';
+import type { SelectedScanTicketUpdate } from '@/lib/wallet/scanTicketUpdate';
 export type { TicketType, TicketStatus };
 
 const DUPLICATE_DOCUMENT = 'wallet_duplicate_document';
@@ -312,7 +312,7 @@ export function useTripTickets(tripId: string) {
   }, [tripId]);
 
   const applyScanUpdate = useCallback(async (
-    { ticket, fields }: ScanTicketUpdate, uploadId: string, expectedUpdatedAt: string,
+    { ticket, fields }: SelectedScanTicketUpdate, uploadId: string, expectedUpdatedAt: string,
   ) => {
     const updated = await apiFetch<TripTicket>(`/trips/${tripId}/tickets/${ticket.id}/scan-update`, {
       method: 'POST',

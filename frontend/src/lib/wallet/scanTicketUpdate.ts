@@ -4,8 +4,6 @@ import { ticketDateTimeForSave, ticketDateTimeToInput } from './ticketDateTime';
 const ticketFieldLabels = {
   seat_or_room: 'wallet.field_seat_room',
   access_code: 'wallet.field_door_access_code',
-  barcode_value: 'wallet.field_decoded_barcode',
-  barcode_format: 'wallet.scan_barcode_format',
 } as const;
 
 const flightFields = {
@@ -24,6 +22,62 @@ const hotelFields = {
   wifi_password: 'wallet.field_wifi_password',
 } as const;
 
+type ScanMetadataKey = keyof typeof flightFields | keyof typeof transitFields | keyof typeof hotelFields;
+
+const maskedValue = '••••••';
+const maskedWifi = '••••••••';
+const explicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+function explicitInstant(value: string) {
+  const raw = value.trim();
+  if (!explicitOffset.test(raw)) return undefined;
+  const instant = Date.parse(raw.replace(' ', 'T'));
+  return Number.isFinite(instant) ? instant : undefined;
+}
+
+function ticketInstant(value: string | null | undefined, zone: string) {
+  if (!value) return undefined;
+  const aware = explicitInstant(value);
+  if (aware !== undefined) return aware;
+  try {
+    const wall = ticketDateTimeToInput(value, zone);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(wall)) return undefined;
+    const saved = ticketDateTimeForSave(wall, zone);
+    return saved ? Date.parse(saved) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function wallOffsetLabel(wall: string, zone: string, source?: string | null) {
+  const instant = explicitInstant(source ?? '');
+  if (instant === undefined) return '';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(wall)) return '';
+  if (zone) {
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: zone });
+    } catch {
+      return '';
+    }
+  }
+  const wallMinutes = Date.parse(`${wall}Z`);
+  if (!Number.isFinite(wallMinutes)) return '';
+  const offsetMinutes = (
+    wallMinutes - Math.floor(instant / 60_000) * 60_000
+  ) / 60_000;
+  if (!Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 14 * 60) return '';
+  if (offsetMinutes === 0) return ' (UTC)';
+  const sign = offsetMinutes > 0 ? '+' : '-';
+  const absolute = Math.abs(offsetMinutes);
+  const hours = Math.floor(absolute / 60);
+  const minutes = absolute % 60;
+  return ` (UTC${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')})`;
+}
+
+function timeDisplay(wall: string, zone: string, source?: string | null) {
+  return `${[wall.replace('T', ' '), zone].filter(Boolean).join(' · ')}${wallOffsetLabel(wall, zone, source)}`;
+}
+
 function currencyCode(value: unknown) {
   const currency = typeof value === 'string' ? value.trim().toUpperCase() : '';
   return /^[A-Z]{3}$/.test(currency) ? currency : undefined;
@@ -35,23 +89,53 @@ function validPricePair(price: unknown, currency: unknown): price is number {
     && Boolean(currencyCode(currency));
 }
 
-export type ScanTicketFields = Partial<Pick<TripTicket, keyof typeof ticketFieldLabels>> & {
-  price?: number;
-  currency?: string;
-  metadata?: Partial<Record<
-    keyof typeof flightFields | keyof typeof transitFields | keyof typeof hotelFields,
-    string
-  >>;
+function validBarcodeFormat(value: unknown): value is NonNullable<TripTicket['barcode_format']> {
+  return value === 'qr' || value === 'aztec' || value === 'pdf417'
+    || value === 'code128' || value === 'datamatrix';
+}
+
+export type ScanTicketFields = Partial<Pick<TripTicket,
+  | 'seat_or_room' | 'access_code' | 'barcode_value' | 'barcode_format'
+  | 'start_time' | 'end_time' | 'start_tz' | 'end_tz' | 'price' | 'currency'
+>> & {
+  metadata?: Partial<Record<ScanMetadataKey, string>>;
 };
+
+export interface ScanFieldChange {
+  key: string;
+  label: string;
+  oldValue: string;
+  newValue: string;
+  comparisonValue: string;
+  fields: ScanTicketFields;
+  overwrite: boolean;
+}
 
 export interface ScanTicketUpdate {
   ticket: TripTicket;
+  changes: ScanFieldChange[];
+}
+
+export interface SelectedScanTicketUpdate {
+  ticket: TripTicket;
   fields: ScanTicketFields;
-  preview: { label: string; value: string }[];
+}
+
+function meaningful(value: unknown): value is string | number {
+  return typeof value === 'string' ? Boolean(value.trim())
+    : typeof value === 'number' && Number.isFinite(value);
+}
+
+function display(value: unknown) {
+  return meaningful(value) ? String(value).trim() : '—';
 }
 
 function normalized(value: unknown) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toUpperCase() : '';
+}
+
+function same(a: unknown, b: unknown) {
+  return Boolean(normalized(a) && normalized(a) === normalized(b));
 }
 
 const flightHonorifics = new Set(['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR', 'PROF']);
@@ -71,10 +155,6 @@ function flightHolderKey(value: unknown) {
 function sameFlightHolder(a: unknown, b: unknown) {
   const holder = flightHolderKey(a);
   return Boolean(holder && holder === flightHolderKey(b));
-}
-
-function same(a: unknown, b: unknown) {
-  return Boolean(normalized(a) && normalized(a) === normalized(b));
 }
 
 function conflict(a: unknown, b: unknown) {
@@ -352,18 +432,11 @@ export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTick
     const holder = update.ticket.ticket_type === 'flight'
       ? flightHolderKey(drafts[index].holder_name)
       : normalized(drafts[index].holder_name);
-    const proposed = new Map(
-      Object.entries(update.fields).flatMap(([key, value]) => key === 'metadata'
-        ? Object.entries(value ?? {}).map(([metadataKey, metadataValue]) => [
-          `metadata.${metadataKey}`, String(metadataValue),
-        ])
-        : value == null ? [] : [[key, String(value)]]),
-    );
     const group = byTicket.get(update.ticket.id);
     if (!group) {
       byTicket.set(update.ticket.id, {
         holder,
-        proposed,
+        proposed: new Map(update.changes.map(({ key, comparisonValue }) => [key, comparisonValue])),
         ambiguous: false,
       });
       return;
@@ -371,41 +444,169 @@ export function planScanUpdates(drafts: TravelDocumentDraft[], tickets: TripTick
 
     // Multiple documents can enrich a ticket when they name one traveler and agree on overlapping fields.
     if (!holder || holder !== group.holder) group.ambiguous = true;
-    for (const [key, value] of proposed) {
-      if (group.proposed.has(key) && group.proposed.get(key) !== value) group.ambiguous = true;
-      group.proposed.set(key, value);
+    for (const { key, comparisonValue } of update.changes) {
+      if (group.proposed.has(key) && group.proposed.get(key) !== comparisonValue) group.ambiguous = true;
+      group.proposed.set(key, comparisonValue);
     }
   });
   return updates.map((update) => update && !byTicket.get(update.ticket.id)?.ambiguous ? update : undefined);
 }
 
-export function proposeScanUpdate(ticket: TripTicket, draft: TravelDocumentDraft): ScanTicketUpdate {
-  const fields: ScanTicketFields = {};
-  const preview: ScanTicketUpdate['preview'] = [];
-  for (const key of ['seat_or_room', 'access_code'] as const) {
-    const value = draft[key];
-    if (!ticket[key] && value?.trim() && (key !== 'seat_or_room' || value.length <= 64)) {
-      fields[key] = value;
-      preview.push({ label: ticketFieldLabels[key], value });
+function scannerDateOnly(draft: TravelDocumentDraft, key: 'start_time' | 'end_time') {
+  const metadata = draft.metadata;
+  if (draft.ticket_type === 'flight' && key === 'start_time') {
+    // The flight scanner always emits this key; a missing hour means the clock
+    // part of start_time is its synthetic placeholder.
+    return Object.prototype.hasOwnProperty.call(metadata, 'flight_departure_hour')
+      && !meaningful(metadata.flight_departure_hour);
+  }
+  const dateKey = key === 'start_time' ? 'check_in_date' : 'check_out_date';
+  const hourKey = key === 'start_time' ? 'check_in_hour' : 'check_out_hour';
+  return meaningful(metadata[dateKey]) && !meaningful(metadata[hourKey]);
+}
+
+function timeChange(
+  ticket: TripTicket,
+  draft: TravelDocumentDraft,
+  key: 'start_time' | 'end_time',
+): ScanFieldChange | undefined {
+  const zoneKey = key === 'start_time' ? 'start_tz' : 'end_tz';
+  const draftTime = draft[key]?.trim();
+  if (!draftTime || draft.field_confidence?.[key] === 0 || scannerDateOnly(draft, key)) {
+    return undefined;
+  }
+
+  const currentZone = ticket[zoneKey]?.trim() || '';
+  const draftZone = draft[zoneKey]?.trim() || '';
+  const nextZone = draftZone || currentZone;
+  const draftInstant = explicitInstant(draftTime);
+  if (explicitOffset.test(draftTime) && draftInstant === undefined) return undefined;
+
+  let nextWallTime: string;
+  try {
+    nextWallTime = ticketDateTimeToInput(draftTime, nextZone);
+  } catch {
+    return undefined;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(nextWallTime)) return undefined;
+
+  let currentWallTime = '';
+  if (ticket[key]) {
+    try {
+      currentWallTime = ticketDateTimeToInput(ticket[key], currentZone);
+    } catch {
+      return undefined;
     }
   }
-  const format = draft.barcode_format;
-  const barcode = draft.barcode_value;
-  const knownFormat = format === 'qr' || format === 'aztec' || format === 'pdf417'
-    || format === 'code128' || format === 'datamatrix';
-  if (barcode?.trim() && (!ticket.barcode_value || ticket.barcode_value === barcode)
-    && (!ticket.barcode_format || (knownFormat && ticket.barcode_format === format))) {
-    if (!ticket.barcode_value) {
-      fields.barcode_value = barcode;
-      preview.push({ label: ticketFieldLabels.barcode_value, value: barcode });
-      if (ticket.barcode_format) fields.barcode_format = ticket.barcode_format;
+  const zoneChanged = Boolean(draftZone && draftZone !== currentZone);
+  if (draftInstant !== undefined) {
+    if (ticketInstant(ticket[key], currentZone) === draftInstant && !zoneChanged) {
+      return undefined;
     }
-    if (!ticket.barcode_format && knownFormat) {
-      // Include the barcode as a guard when adding a format to an existing code.
-      fields.barcode_value = barcode;
-      fields.barcode_format = format;
-      preview.push({ label: ticketFieldLabels.barcode_format, value: format });
+  } else if (currentWallTime === nextWallTime && !zoneChanged) {
+    return undefined;
+  }
+
+  let nextTime: string;
+  if (draftInstant !== undefined) {
+    // Preserve the scanned instant instead of resolving its wall time in the
+    // target zone, which would pick the first occurrence of a repeated hour.
+    nextTime = new Date(draftInstant).toISOString();
+  } else {
+    try {
+      const saved = ticketDateTimeForSave(nextWallTime, nextZone, ticket[key], currentZone);
+      if (saved == null) return undefined;
+      nextTime = saved;
+    } catch {
+      return undefined;
     }
+  }
+
+  const fields: ScanTicketFields = { [key]: nextTime };
+  if (zoneChanged) fields[zoneKey] = draftZone;
+  const oldValue = ticket[key]
+    ? timeDisplay(currentWallTime, currentZone, ticket[key])
+    : '—';
+  const newValue = timeDisplay(
+    nextWallTime,
+    nextZone,
+    draftInstant !== undefined ? draftTime : null,
+  );
+  return {
+    key,
+    label: key === 'start_time'
+      ? 'wallet.field_start_departure_checkin'
+      : 'wallet.field_end_arrival_checkout',
+    oldValue,
+    newValue,
+    comparisonValue: JSON.stringify(fields),
+    fields,
+    overwrite: Boolean(ticket[key] || (currentZone && draftZone && currentZone !== draftZone)),
+  };
+}
+
+export function selectScanTicketFields(
+  update: ScanTicketUpdate,
+  selectedKeys: readonly string[],
+): SelectedScanTicketUpdate {
+  const fields: ScanTicketFields = {};
+  for (const change of update.changes) {
+    if (!selectedKeys.includes(change.key)) continue;
+    const { metadata, ...topLevel } = change.fields;
+    Object.assign(fields, topLevel);
+    if (metadata) fields.metadata = { ...fields.metadata, ...metadata };
+  }
+  return { ticket: update.ticket, fields };
+}
+
+export function proposeScanUpdate(ticket: TripTicket, draft: TravelDocumentDraft): ScanTicketUpdate {
+  const changes: ScanFieldChange[] = [];
+
+  const simpleFields = [
+    ['seat_or_room', ticketFieldLabels.seat_or_room],
+    ['access_code', ticketFieldLabels.access_code],
+  ] as const;
+  for (const [key, label] of simpleFields) {
+    const next = draft[key]?.trim();
+    if (!next || (key === 'seat_or_room' && next.length > 64)) continue;
+    const current = ticket[key]?.trim();
+    if (current === next) continue;
+    const sensitive = key === 'access_code';
+    changes.push({
+      key,
+      label,
+      oldValue: current ? (sensitive ? maskedValue : display(current)) : '—',
+      newValue: sensitive ? maskedValue : display(next),
+      comparisonValue: JSON.stringify({ [key]: next }),
+      fields: { [key]: next },
+      overwrite: Boolean(current),
+    });
+  }
+
+  const barcode = draft.barcode_value?.trim() || '';
+  const format = validBarcodeFormat(draft.barcode_format) ? draft.barcode_format : undefined;
+  const currentBarcode = ticket.barcode_value?.trim() || '';
+  const currentFormat = ticket.barcode_format ?? undefined;
+  const nextBarcode = barcode || currentBarcode;
+  const nextFormat = format || currentFormat;
+  const barcodeChanged = Boolean(barcode && barcode !== currentBarcode);
+  const formatChanged = Boolean(format && format !== currentFormat);
+  if (nextBarcode && (barcodeChanged || formatChanged)) {
+    const fields: ScanTicketFields = { barcode_value: nextBarcode };
+    if (nextFormat) fields.barcode_format = nextFormat;
+    changes.push({
+      key: 'barcode',
+      label: 'wallet.field_barcode_payload',
+      oldValue: currentBarcode
+        ? `${maskedValue}${currentFormat ? ` (${currentFormat})` : ''}`
+        : '—',
+      newValue: `${maskedValue}${nextFormat ? ` (${nextFormat})` : ''}`,
+      comparisonValue: JSON.stringify(fields),
+      fields,
+      overwrite: Boolean(
+        (currentBarcode && barcodeChanged) || (currentFormat && formatChanged),
+      ),
+    });
   }
 
   const labels: Record<string, string> = ticket.ticket_type === 'flight'
@@ -414,22 +615,53 @@ export function proposeScanUpdate(ticket: TripTicket, draft: TravelDocumentDraft
       : ticket.ticket_type === 'hotel' ? hotelFields : {};
   for (const [key, label] of Object.entries(labels)) {
     const value = draft.metadata[key];
-    if (!ticket.metadata[key] && typeof value === 'string' && value.trim()) {
-      (fields.metadata ??= {})[key as keyof NonNullable<ScanTicketFields['metadata']>] = value;
-      preview.push({
-        label,
-        value: key === 'wifi_password' ? '••••••••' : value,
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const next = value.trim();
+    const current = ticket.metadata[key];
+    const sensitive = key === 'wifi_password';
+    // Prod Wi-Fi review is additive only; existing credentials stay manual edits.
+    if ((key === 'wifi_ssid' || key === 'wifi_password') && meaningful(current)) continue;
+    const sameValue = (key === 'wifi_ssid' || key === 'wifi_password')
+      ? typeof current === 'string' && current.trim() === next
+      : same(current, next);
+    if (sameValue) continue;
+    changes.push({
+      key: `metadata.${key}`,
+      label,
+      oldValue: meaningful(current) ? (sensitive ? maskedWifi : display(current)) : '—',
+      newValue: sensitive ? maskedWifi : next,
+      comparisonValue: JSON.stringify({ metadata: { [key]: next } }),
+      fields: { metadata: { [key as ScanMetadataKey]: next } },
+      overwrite: meaningful(current),
+    });
+  }
+
+  const currency = currencyCode(draft.currency);
+  // A linked expense owns the counted amount; never offer a second price edit from a scan.
+  if (!ticket.expense_id && validPricePair(draft.price, currency)) {
+    const samePrice = ticket.price != null && ticket.price === draft.price
+      && currencyCode(ticket.currency) === currency;
+    if (!samePrice) {
+      const fields: ScanTicketFields = { price: draft.price, currency };
+      const oldCurrency = currencyCode(ticket.currency);
+      changes.push({
+        key: 'price',
+        label: 'wallet.field_price_paid',
+        oldValue: ticket.price == null
+          ? '—'
+          : `${ticket.price.toFixed(2)}${oldCurrency ? ` ${oldCurrency}` : ''}`,
+        newValue: `${draft.price.toFixed(2)} ${currency}`,
+        comparisonValue: JSON.stringify(fields),
+        fields,
+        overwrite: ticket.price != null,
       });
     }
   }
-  const currency = currencyCode(draft.currency);
-  if (ticket.price == null && validPricePair(draft.price, currency)) {
-    fields.price = draft.price;
-    fields.currency = currency;
-    preview.push({
-      label: 'wallet.field_price_paid',
-      value: `${draft.price.toFixed(2)} ${currency}`,
-    });
+
+  for (const key of ['start_time', 'end_time'] as const) {
+    const change = timeChange(ticket, draft, key);
+    if (change) changes.push(change);
   }
-  return { ticket, fields, preview };
+
+  return { ticket, changes };
 }
