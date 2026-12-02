@@ -736,3 +736,66 @@ async def test_trip_agent_runner_omits_parallel_tool_calls_for_google_model():
     assert "parallel_tool_calls" not in captured_settings[0][1]
     assert captured_settings[1][0] is OpenAIChatModel
     assert captured_settings[1][1]["parallel_tool_calls"] is False
+
+
+def test_vision_destination_is_safe_stable_and_classified():
+    local = LLMService.vision_destination(
+        LLMConfig(
+            provider="ollama",
+            model="qwen2.5:3b",
+            base_url="http://localhost:11434/v1",
+        )
+    )
+    assert local["scope"] == "local"
+    assert local["leaves_server"] is False
+    assert local["origin"] == "http://localhost:11434"
+    assert local["host"] == "localhost"
+
+    cloud = LLMService.vision_destination(
+        LLMConfig(
+            provider="openai",
+            model="gpt-6.2-sol",
+            api_key="key",
+            base_url="https://api.openai.com/v1",
+        )
+    )
+    assert cloud["scope"] == "cloud"
+    assert cloud["leaves_server"] is True
+    assert cloud["origin"] == "https://api.openai.com"
+
+    private = LLMService.vision_destination(
+        LLMConfig(
+            provider="custom_openai",
+            model="local-vlm",
+            base_url="http://192.168.1.20:8000/v1",
+        )
+    )
+    assert private["scope"] == "self_hosted"
+    assert private["leaves_server"] is True
+    assert private["origin"] == "http://192.168.1.20:8000"
+
+
+def test_vision_destination_binds_base_url_without_leaking_secrets():
+    config = LLMConfig(
+        provider="custom_openai",
+        model="local-vlm",
+        base_url="https://user:secret@example.com:8443/private/v1?token=abc",
+    )
+
+    destination = LLMService.vision_destination(config)
+
+    assert destination["origin"] == "https://example.com:8443"
+    assert destination["host"] == "example.com"
+    assert "user" not in destination["origin"]
+    assert "secret" not in destination["origin"]
+    assert "token" not in destination["origin"]
+    assert "/private" not in destination["origin"]
+
+    same_model_other_url = LLMService.vision_destination(
+        LLMConfig(
+            provider="custom_openai",
+            model="local-vlm",
+            base_url="https://example.com:8443/other/v1",
+        )
+    )
+    assert same_model_other_url["id"] != destination["id"]

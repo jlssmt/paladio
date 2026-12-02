@@ -894,6 +894,93 @@
   display: none;
 }
 
+.attachmentModeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.attachmentModeLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #5F747D;
+  text-transform: uppercase;
+}
+
+[data-theme="dark"] .attachmentModeLabel {
+  color: #8FA3AA;
+}
+
+.attachmentModeToggle {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid rgba(15, 76, 92, 0.2);
+  border-radius: 9999px;
+  background: rgba(15, 76, 92, 0.04);
+}
+
+[data-theme="dark"] .attachmentModeToggle {
+  border-color: rgba(124, 196, 209, 0.25);
+  background: rgba(124, 196, 209, 0.06);
+}
+
+.attachmentModeBtn {
+  padding: 3px 8px;
+  border: none;
+  background: transparent;
+  color: #0F4C5C;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attachmentModeBtn:disabled {
+  color: #8A9AA0;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .attachmentModeBtn {
+  color: #7CC4D1;
+}
+
+[data-theme="dark"] .attachmentModeBtn:disabled {
+  color: #5E7178;
+}
+
+.attachmentModeBtnActive {
+  background: #0F4C5C;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .attachmentModeBtnActive {
+  background: #7CC4D1;
+  color: #102027;
+}
+
+.attachmentModeHint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #5F747D;
+}
+
+[data-theme="dark"] .attachmentModeHint {
+  color: #9FB3BA;
+}
+
+.attachmentModeHintWarning {
+  color: #8A4B00;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .attachmentModeHintWarning {
+  color: #F0B35A;
+}
+
 .attachmentChip {
   position: relative;
   flex: 0 0 auto;

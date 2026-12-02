@@ -1,8 +1,11 @@
 import asyncio
+import hashlib
+import ipaddress
 import logging
 import os
 import time
 from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
+from urllib.parse import urlsplit
 import httpx
 from openai import AsyncOpenAI
 from pydantic import BaseModel
@@ -319,6 +322,84 @@ class LLMService:
     """
 
     _cached_config: Optional[LLMConfig] = None
+
+    @classmethod
+    def vision_destination(cls, config: LLMConfig) -> Dict[str, Any]:
+        """Safe, stable identity of the endpoint that would receive a photo.
+
+        The UI may show ``origin``/``host`` but never credentials, paths, or
+        query strings. ``id`` binds the opt-in to provider, model, and the full
+        effective base URL without disclosing any of them.
+        """
+        meta = SUPPORTED_PROVIDERS.get(config.provider, {})
+        raw_base_url = (config.base_url or meta.get("default_base_url") or "").strip()
+        parsed = urlsplit(
+            raw_base_url if "://" in raw_base_url else f"http://{raw_base_url}"
+        )
+        host = (parsed.hostname or "").lower()
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+
+        origin = ""
+        if host:
+            display_host = f"[{host}]" if ":" in host else host
+            origin = f"{parsed.scheme}://{display_host}"
+            if port and not (
+                (parsed.scheme == "http" and port == 80)
+                or (parsed.scheme == "https" and port == 443)
+            ):
+                origin = f"{origin}:{port}"
+
+        if not host:
+            scope = "unknown"
+        elif cls._is_loopback_host(host):
+            scope = "local"
+        elif cls._is_private_host(host):
+            scope = "self_hosted"
+        elif cls._is_default_cloud_endpoint(config.provider, raw_base_url):
+            scope = "cloud"
+        else:
+            scope = "external"
+
+        identity = (
+            f"{config.provider}\0{config.model}\0{raw_base_url.rstrip('/')}"
+        ).encode()
+        return {
+            "id": hashlib.sha256(identity).hexdigest()[:32],
+            "origin": origin,
+            "host": host,
+            "scope": scope,
+            "leaves_server": scope != "local",
+        }
+
+    @staticmethod
+    def _is_loopback_host(host: str) -> bool:
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
+
+    @classmethod
+    def _is_private_host(cls, host: str) -> bool:
+        if host.endswith((".local", ".internal")) or "." not in host:
+            return True
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return address.is_private or address.is_link_local
+
+    @classmethod
+    def _is_default_cloud_endpoint(cls, provider: str, raw_base_url: str) -> bool:
+        meta = SUPPORTED_PROVIDERS.get(provider, {})
+        default_url = (meta.get("default_base_url") or "").rstrip("/")
+        if not default_url:
+            return False
+        return raw_base_url.rstrip("/") == default_url
 
     @classmethod
     def get_default_ollama_config(cls, model_name: Optional[str] = None) -> LLMConfig:

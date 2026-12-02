@@ -204,6 +204,7 @@ export function AgentTab({ tripId, uiContext, onTripUpdated, onInspectPoi }: Age
           onCancel={cancelTurn}
           isWorking={isWorking}
           disabled={!isConnected}
+          llmConfig={llmConfig}
         />
       </div>
     </div>

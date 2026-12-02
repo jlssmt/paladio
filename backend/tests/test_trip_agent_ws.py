@@ -382,3 +382,28 @@ async def test_trip_agent_runner_cancellation(ws_test_trip, db_session: AsyncSes
         events.append(ev)
 
     assert any(e.event == "warning" and e.code == "CANCELLED" for e in events)
+
+
+def test_ws_rejects_vision_choice_without_a_photo(ws_test_trip):
+    trip_id = ws_test_trip["trip_id"]
+    owner_token = ws_test_trip["owner_token"]
+    client = TestClient(app)
+
+    with client.websocket_connect(
+        f"/api/ws/trip-agent/{trip_id}?token={owner_token}"
+    ) as ws:
+        ws.receive_json()  # initial history event
+        ws.send_json(
+            {
+                "type": "user_message",
+                "message": "",
+                "attachment_mode": "vision",
+                "vision_provider": "openai",
+                "vision_model": "gpt-6.2-sol",
+            }
+        )
+        event = ws.receive_json()
+
+    assert event["event"] == "error"
+    assert event["code"] == "BAD_REQUEST"
+    assert "requires an attached photo" in event["message"]

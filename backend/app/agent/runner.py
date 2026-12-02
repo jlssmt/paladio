@@ -25,6 +25,7 @@ from app.agent.attachments import (
     AttachmentError,
     build_receipt_context,
     build_receipt_history,
+    discard_receipt_uploads,
     scan_receipt_uploads,
 )
 from app.agent.prompts import build_system_prompt, build_trip_digest
@@ -272,6 +273,45 @@ class TripAgentRunner:
     def model(self, value: Any) -> None:
         self._explicit_model = value
 
+    async def _resolve_vision_model(
+        self,
+        session: AsyncSession,
+        provider: str | None,
+        model_name: str | None,
+        destination_id: str | None,
+    ) -> Any:
+        """Build exactly the configured model the user saw, or fail explicitly."""
+        config = await LLMService.get_config_from_db(session)
+        destination = LLMService.vision_destination(config)
+        if (
+            config.provider != (provider or "")
+            or config.model != (model_name or "")
+            or destination["id"] != (destination_id or "")
+        ):
+            raise AttachmentError(
+                "The active AI model or its destination changed before the photo "
+                "was sent. Choose the model again and retry.",
+                code="VISION_MODEL_CHANGED",
+            )
+        try:
+            vision_model = LLMService.create_model(config)
+        except Exception as exc:
+            logger.warning("Vision model setup failed: %s", type(exc).__name__)
+            raise AttachmentError(
+                "Vision AI is not available for the active model. Choose another "
+                "model or use Paladio server OCR.",
+                code="VISION_UNAVAILABLE",
+            ) from exc
+
+        profile = getattr(vision_model, "profile", None) or {}
+        if profile.get("supports_image_input") is False:
+            raise AttachmentError(
+                "The active model does not accept images. Choose a vision-capable "
+                "model or use Paladio server OCR.",
+                code="VISION_UNSUPPORTED",
+            )
+        return vision_model
+
     async def run_turn(
         self,
         trip_id: str,
@@ -281,6 +321,10 @@ class TripAgentRunner:
         ui_context: Optional[dict[str, Any]] = None,
         cancel_event: Optional[asyncio.Event] = None,
         attachment_ids: Optional[list[str]] = None,
+        attachment_mode: str = "ocr",
+        vision_provider: Optional[str] = None,
+        vision_model_name: Optional[str] = None,
+        vision_destination_id: Optional[str] = None,
     ) -> AsyncGenerator[AgentServerEvent, None]:
         turn_id = f"turn_{uuid.uuid4().hex[:8]}"
 
@@ -313,8 +357,31 @@ class TripAgentRunner:
         event_queue: asyncio.Queue[AgentServerEvent] = asyncio.Queue()
         tools_called: list[str] = []
         worker_task: Optional[asyncio.Task[str]] = None
+        vision_model: Optional[Any] = None
 
         try:
+            # Receipt photos are extracted once, before the model sees the turn.
+            # Vision is opt-in per message and never falls back to external OCR.
+            if attachment_mode == "vision" and attachment_ids:
+                try:
+                    vision_model = await self._resolve_vision_model(
+                        session,
+                        vision_provider,
+                        vision_model_name,
+                        vision_destination_id,
+                    )
+                except AttachmentError as exc:
+                    await discard_receipt_uploads(
+                        trip_id, user.id, attachment_ids or []
+                    )
+                    yield AgentServerEvent(
+                        event="error",
+                        turn_id=turn_id,
+                        message=str(exc),
+                        code=exc.code,
+                    )
+                    return
+
             # 1. Fetch trip, itinerary, issues, and budget
             trip = await TripService.get_trip(trip_id, user, session)
             doc = TripService.get_document(trip)
@@ -331,31 +398,9 @@ class TripAgentRunner:
                 _sum_expenses_in_currency, expenses, expenses_currency
             )
 
-            # Receipt photos are OCR'd once and their temp files deleted before
-            # the model sees the turn.
-            try:
-                receipts = await scan_receipt_uploads(
-                    trip_id=trip_id,
-                    user_id=user.id,
-                    upload_ids=attachment_ids or [],
-                )
-            except AttachmentError as exc:
-                yield AgentServerEvent(
-                    event="error",
-                    turn_id=turn_id,
-                    message=str(exc),
-                    code="ATTACHMENT_FAILED",
-                )
-                return
-            receipt_domains = {"expenses"} if receipts else set()
-            receipt_context = build_receipt_context(receipts, user_message)
-            history_user_message = (
-                build_receipt_history(receipts, user_message)
-                if receipts
-                else user_message
-            )
-
-            # 2. Build system prompt and trip digest
+            # 2. Build system prompt and trip digest before any long network call.
+            # The ORM objects below are not used after the vision commit because
+            # commit expires them.
             requester_result = await session.execute(
                 select(TripParticipantModel)
                 .where(
@@ -375,10 +420,42 @@ class TripAgentRunner:
                 ui_context=ui_context,
                 requester=requester,
             )
-
-            # 3. Dynamic domain selection: keywords now, domains used last turn next
             history = await get_session_history(trip_id, user.id)
             previous_domains = _carryover_domains(history)
+
+            # 3. Vision extraction is a network call: release the read-only pooled
+            # transaction after trip access and digest construction, before the
+            # image leaves the server. No image request happens before this point.
+            if attachment_mode == "vision" and attachment_ids:
+                await session.commit()
+
+            # Photos are extracted once and their temp files deleted before the
+            # model sees the turn. The image never enters the agent conversation.
+            try:
+                receipts = await scan_receipt_uploads(
+                    trip_id=trip_id,
+                    user_id=user.id,
+                    upload_ids=attachment_ids or [],
+                    mode=attachment_mode,
+                    vision_model=vision_model,
+                )
+            except AttachmentError as exc:
+                yield AgentServerEvent(
+                    event="error",
+                    turn_id=turn_id,
+                    message=str(exc),
+                    code=exc.code,
+                )
+                return
+            receipt_domains = {"expenses"} if receipts else set()
+            receipt_context = build_receipt_context(receipts, user_message)
+            history_user_message = (
+                build_receipt_history(receipts, user_message)
+                if receipts
+                else user_message
+            )
+
+            # 4. Dynamic domain selection: keywords now, domains used last turn next
             detected_domains = (
                 detect_domain_toolsets(user_message)
                 | previous_domains
@@ -386,7 +463,7 @@ class TripAgentRunner:
             )
             allowed_tool_names = get_allowed_tool_names(detected_domains)
 
-            # 4. Build instrumented MCP toolset
+            # 5. Build instrumented MCP toolset
             toolset = InstrumentedMCPToolset(
                 event_queue=event_queue,
                 turn_id=turn_id,
@@ -400,7 +477,7 @@ class TripAgentRunner:
                 lambda ctx, t: t.name in allowed_tool_names
             )
 
-            # 5. Build recent conversation context
+            # 6. Build recent conversation context
             history_prompt = ""
             if history:
                 prev_lines = ["--- RECENT CONVERSATION ---"]
@@ -416,9 +493,15 @@ class TripAgentRunner:
                 f"User message:\n{user_message or '(photo only)'}"
             )
 
-            # 6. Instantiate agent with dynamic hardware-safe settings
-            active_model = self._explicit_model or await LLMService.get_model_async(
-                session=session, model_name=self.model_name
+            # 7. Instantiate agent with dynamic hardware-safe settings. A vision
+            # turn reuses the exact model instance that read the photo, so the
+            # provider/model cannot change mid-turn.
+            active_model = (
+                vision_model
+                or self._explicit_model
+                or await LLMService.get_model_async(
+                    session=session, model_name=self.model_name
+                )
             )
             # Release the pooled connection before the long model streaming phase.
             await session.commit()

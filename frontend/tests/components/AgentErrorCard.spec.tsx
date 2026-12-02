@@ -38,6 +38,28 @@ test.describe('AgentErrorCard and errorParser', () => {
     expect(parsed.description).toBe("property 'keep_alive' is unsupported");
   });
 
+  test('offers an explicit model switch for vision receipt failures', () => {
+    const failed = parseAgentError('Vision AI could not read the photo.', 'VISION_FAILED');
+    expect(failed.category).toBe('vision');
+    expect(failed.title).toBe('Vision AI Could Not Read the Photo');
+    expect(failed.canSwitchModel).toBe(true);
+    expect(failed.canRetry).toBe(false);
+    expect(failed.suggestedFix).toContain('vision-capable');
+
+    const changed = parseAgentError('The active AI model changed.', 'VISION_MODEL_CHANGED');
+    expect(changed.category).toBe('vision');
+    expect(changed.description).toBe(
+      'The active model or destination changed before the photo was sent. No image was sent.'
+    );
+
+    const limited = parseAgentError(
+      'status_code: 429. Vision AI could not read an attached photo.',
+      'VISION_FAILED'
+    );
+    expect(limited.category).toBe('rate_limit');
+    expect(limited.canSwitchModel).toBe(true);
+  });
+
   test('renders AgentErrorCard without any emojis and triggers actions', async ({ mount }) => {
     let switched = false;
     let retried = false;

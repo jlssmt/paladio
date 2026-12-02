@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import time
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, model_validator
 
 # Server-to-Client Event Types
 ServerEventType = Literal[
@@ -85,7 +86,24 @@ class AgentClientMessage(BaseModel):
     type: ClientMessageType
     message: Optional[str] = None
     attachment_ids: Optional[list[str]] = None
+    attachment_mode: Literal["ocr", "vision"] = "ocr"
+    vision_provider: Optional[str] = Field(default=None, max_length=200)
+    vision_model: Optional[str] = Field(default=None, max_length=200)
+    vision_destination_id: Optional[str] = Field(default=None, max_length=200)
     proposal_id: Optional[str] = None
     ui_context: Optional[dict[str, Any]] = None
     undo_token: Optional[str] = None
     revision: Optional[int] = None
+
+    @model_validator(mode="after")
+    def _vision_choice_is_explicit_and_complete(self) -> AgentClientMessage:
+        if self.attachment_mode == "vision":
+            if not self.attachment_ids:
+                raise ValueError("Vision AI requires an attached photo.")
+            if not (self.vision_provider or "").strip():
+                raise ValueError("Vision AI requires the active provider name.")
+            if not (self.vision_model or "").strip():
+                raise ValueError("Vision AI requires the active model name.")
+            if not (self.vision_destination_id or "").strip():
+                raise ValueError("Vision AI requires the active destination.")
+        return self

@@ -177,6 +177,7 @@ def _build_llm_config_payload(
         "supported_providers": SUPPORTED_PROVIDERS,
         "configured_providers": configured_providers,
         "hardware_profile": hardware.to_dict(),
+        "vision_destination": LLMService.vision_destination(config),
     }
 
 

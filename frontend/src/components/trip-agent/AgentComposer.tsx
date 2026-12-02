@@ -3,15 +3,22 @@
 import React, { useState, useRef, useEffect, KeyboardEvent } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { notify } from '@/utils/notify';
+import { LLMConfigResponse } from '@/utils/api';
+import { AgentAttachmentChoice, PhotoMode } from './types/agent';
 import { useSpeechInput } from './useSpeechInput';
 import styles from './AgentDock.module.css';
 
 interface AgentComposerProps {
-  onSendMessage: (message: string, attachmentIds?: string[]) => void;
+  onSendMessage: (
+    message: string,
+    attachmentIds?: string[],
+    attachmentChoice?: AgentAttachmentChoice
+  ) => void;
   onCancel: () => void;
   isWorking: boolean;
   disabled?: boolean;
   uploadAttachment?: (file: File) => Promise<string>;
+  llmConfig?: LLMConfigResponse | null;
 }
 
 interface PendingAttachment {
@@ -34,10 +41,19 @@ const MAX_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_COMPOSER_HEIGHT = 120;
 
-export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, uploadAttachment }: AgentComposerProps) {
+export function AgentComposer({
+  onSendMessage,
+  onCancel,
+  isWorking,
+  disabled,
+  uploadAttachment,
+  llmConfig,
+}: AgentComposerProps) {
   const { t, locale } = useTranslation();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [photoMode, setPhotoMode] = useState<PhotoMode>('ocr');
+  const [visionDestinationId, setVisionDestinationId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -78,9 +94,13 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
     };
   }, [menuOpen]);
 
-  const send = (message: string, attachmentIds?: string[]) => {
+  const send = (
+    message: string,
+    attachmentIds?: string[],
+    attachmentChoice?: AgentAttachmentChoice
+  ) => {
     stopListening();
-    onSendMessage(message, attachmentIds);
+    onSendMessage(message, attachmentIds, attachmentChoice);
   };
 
   // Auto-grow textarea, scrolling only once the content exceeds the max height
@@ -98,12 +118,24 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
   const readyIds = attachments
     .filter((attachment) => attachment.uploadId)
     .map((attachment) => attachment.uploadId as string);
+  const destination = llmConfig?.vision_destination ?? null;
+  const canUseVision = Boolean(destination?.id && destination.origin);
+  const visionDestinationCurrent =
+    photoMode === 'vision' &&
+    canUseVision &&
+    visionDestinationId === destination?.id;
   const canSend =
     !isWorking &&
     !disabled &&
     !isUploading &&
     attachments.every((attachment) => attachment.uploadId) &&
+    (photoMode !== 'vision' || visionDestinationCurrent) &&
     (text.trim().length > 0 || readyIds.length > 0);
+  const visionProviderName =
+    llmConfig?.supported_providers?.[llmConfig.provider]?.name || llmConfig?.provider || '';
+  const destinationKind = destination
+    ? t(`trip_agent.photo_mode_destination_${destination.scope}`)
+    : '';
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || !uploadAttachment) return;
@@ -131,6 +163,10 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
       notify.info(t('trip_agent.attach_photo'), t('trip_agent.attachments_limit', { count: MAX_ATTACHMENTS }));
     }
     if (accepted.length === 0) return;
+    if (attachments.length === 0) {
+      setPhotoMode('ocr');
+      setVisionDestinationId(null);
+    }
 
     const pending = accepted.map((file, index) => ({
       id: `att_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 7)}`,
@@ -158,16 +194,21 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
   };
 
   const removeAttachment = (id: string) => {
-    setAttachments((prev) => {
-      const attachment = prev.find((item) => item.id === id);
-      if (attachment) URL.revokeObjectURL(attachment.previewUrl);
-      return prev.filter((item) => item.id !== id);
-    });
+    const attachment = attachments.find((item) => item.id === id);
+    if (attachment) URL.revokeObjectURL(attachment.previewUrl);
+    const remaining = attachments.filter((item) => item.id !== id);
+    setAttachments(remaining);
+    if (remaining.length === 0) {
+      setPhotoMode('ocr');
+      setVisionDestinationId(null);
+    }
   };
 
   const clearAttachments = () => {
     attachments.forEach((attachment) => URL.revokeObjectURL(attachment.previewUrl));
     setAttachments([]);
+    setPhotoMode('ocr');
+    setVisionDestinationId(null);
   };
 
   const handleSend = () => {
@@ -189,7 +230,19 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
       }
     }
 
-    send(finalMessage, readyIds.length > 0 ? readyIds : undefined);
+    const attachmentChoice: AgentAttachmentChoice | undefined =
+      readyIds.length > 0
+        ? photoMode === 'vision' && llmConfig && visionDestinationCurrent
+          ? {
+              mode: 'vision',
+              provider: llmConfig.provider,
+              model: llmConfig.model,
+              destinationId: visionDestinationId ?? undefined,
+            }
+          : { mode: 'ocr' }
+        : undefined;
+
+    send(finalMessage, readyIds.length > 0 ? readyIds : undefined, attachmentChoice);
     setText('');
     clearAttachments();
     if (textareaRef.current) {
@@ -277,6 +330,76 @@ export function AgentComposer({ onSendMessage, onCancel, isWorking, disabled, up
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {attachments.length > 0 && (
+        <div className={styles.attachmentModeRow}>
+          <span className={styles.attachmentModeLabel}>
+            {t('trip_agent.photo_mode_label')}
+          </span>
+          <div
+            className={styles.attachmentModeToggle}
+            role="group"
+            aria-label={t('trip_agent.photo_mode_label')}
+          >
+            <button
+              type="button"
+              className={`${styles.attachmentModeBtn} ${photoMode === 'ocr' ? styles.attachmentModeBtnActive : ''}`}
+              aria-pressed={photoMode === 'ocr'}
+              onClick={() => setPhotoMode('ocr')}
+              disabled={isWorking}
+            >
+              {t('trip_agent.photo_mode_ocr')}
+            </button>
+            <button
+              type="button"
+              className={`${styles.attachmentModeBtn} ${photoMode === 'vision' ? styles.attachmentModeBtnActive : ''}`}
+              aria-pressed={photoMode === 'vision'}
+              onClick={() => {
+                setPhotoMode('vision');
+                setVisionDestinationId(destination?.id ?? null);
+              }}
+              disabled={isWorking || !canUseVision}
+              title={
+                canUseVision && destination
+                  ? t('trip_agent.photo_mode_vision_title', {
+                      provider: visionProviderName,
+                      model: llmConfig?.model || '',
+                      destination: destination.origin,
+                    })
+                  : llmConfig
+                    ? t('trip_agent.photo_mode_vision_unavailable')
+                    : t('trip_agent.photo_mode_model_loading')
+              }
+            >
+              {t('trip_agent.photo_mode_vision')}
+            </button>
+          </div>
+          {photoMode === 'ocr' ? (
+            <p className={styles.attachmentModeHint}>
+              {t('trip_agent.photo_mode_ocr_hint')}
+            </p>
+          ) : visionDestinationCurrent && llmConfig && destination ? (
+            <p className={styles.attachmentModeHint}>
+              {t(
+                destination.leaves_server
+                  ? 'trip_agent.photo_mode_vision_hint'
+                  : 'trip_agent.photo_mode_vision_local_hint',
+                {
+                  count: attachments.length,
+                  provider: visionProviderName,
+                  model: llmConfig.model,
+                  destination: destination.origin,
+                  kind: destinationKind,
+                }
+              )}
+            </p>
+          ) : (
+            <p className={`${styles.attachmentModeHint} ${styles.attachmentModeHintWarning}`}>
+              {t('trip_agent.photo_mode_vision_changed')}
+            </p>
+          )}
         </div>
       )}
 

@@ -180,7 +180,25 @@ export function parseAgentError(rawMessage?: string, code?: string): AgentErrorI
     };
   }
 
-  // 6. Generic Internal Fallback
+  // 6. Explicit vision-photo failure: never silently fall back to OCR
+  if (code === 'VISION_FAILED' || code === 'VISION_UNSUPPORTED' || code === 'VISION_UNAVAILABLE' || code === 'VISION_MODEL_CHANGED') {
+    return {
+      category: 'vision',
+      title: translate('trip_agent.err_vision_title'),
+      description:
+        code === 'VISION_MODEL_CHANGED'
+          ? translate('trip_agent.err_vision_changed_desc')
+          : translate('trip_agent.err_vision_desc'),
+      modelName,
+      code,
+      rawMessage: raw || cleanMsg,
+      suggestedFix: translate('trip_agent.err_vision_fix'),
+      canRetry: false,
+      canSwitchModel: true,
+    };
+  }
+
+  // 7. Generic Internal Fallback
   return {
     category: 'internal',
     title: translate('trip_agent.err_internal_title'),
