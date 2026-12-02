@@ -1,21 +1,13 @@
+/* 16px viewport gutters plus the 26px collapse handle. */
 .panel {
-  width: min(520px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 58px));
 }
 
 .panel[data-route="true"] {
-  width: min(380px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 58px));
 }
 
 @media (max-width: 640px) {
-  /* Leave room for the external collapse chevron and let the day pill wrap under the tool tabs. */
-  .panel {
-    width: min(520px, calc(100vw - 48px));
-  }
-
-  .panel[data-route="true"] {
-    width: min(380px, calc(100vw - 48px));
-  }
-
   .topBar {
     flex-wrap: wrap;
     row-gap: 6px;
@@ -32,26 +24,15 @@
   height: 42px;
 }
 
+.collapseHandle {
+  flex-shrink: 0;
+}
+
 .expandHandle {
   display: flex;
 }
 
 @media (max-width: 640px) {
-  /* Keep the collapse handle inside the full-width panel, clear of the inspector tab. */
-  .collapseHandle {
-    position: absolute;
-    top: 16px;
-    right: 8px;
-    left: auto;
-    margin-top: 0;
-    margin-left: 0;
-    width: 36px;
-  }
-
-  .expandHandle {
-    width: 36px;
-  }
-
   .expandHandle[data-inspector-open="true"] {
     display: none;
   }

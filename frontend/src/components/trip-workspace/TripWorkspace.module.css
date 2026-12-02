@@ -11,14 +11,3 @@
   height: 42px;
   flex-shrink: 0;
 }
-
-@media (max-width: 640px) {
-  /* Keep the reopen tab fully tappable at the viewport edge. */
-  .inspectorDrawer:not([data-open="true"]) {
-    transform: translateX(calc(100% - 20px));
-  }
-
-  .inspectorArrow {
-    width: 36px;
-  }
-}
