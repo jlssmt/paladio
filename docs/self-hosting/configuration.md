@@ -62,6 +62,7 @@ Tune local pathfinding, CPU semantic vector inference, and optional translation 
 | `FASTEMBED_OFFLINE` | Unset | Set `true` to prevent any outbound Hugging Face hub download checks |
 | `FASTEMBED_IDLE_TIMEOUT_SECONDS` | Unset | Idle timeout in seconds before `OnnxEmbeddingProvider` unloads weights from RAM |
 | `PALADIO_TASTE_PERSONALIZATION_ENABLED` | `true` | Set `false` to disable personalized taste re-ranking globally |
+| `OCR_LANGUAGES` | `eng+spa` | `+`-separated Tesseract language codes for ticket and receipt OCR. Compose can only select models installed in the image (`deu`, `eng`, `fra`, `spa`, `tha`); German, French, and Thai are opt-in |
 | `DEEPL_API_KEY` | Unset | Optional DeepL API key for translating POI descriptions |
 | `LIBRETRANSLATE_URL` / `LIBRETRANSLATE_API_KEY` | Unset | Optional self-hosted LibreTranslate fallback URL and key |
 | `ODPT_API_KEY` / `ODPT_CONSUMER_KEY` / `ODPT_BASE_URL` | Unset | Optional Tokyo Open Data Challenge (`ODPT`) transit fare adapter credentials |

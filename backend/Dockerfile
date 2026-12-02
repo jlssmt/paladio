@@ -24,7 +24,8 @@ COPY --from=deps /usr/local/bin /usr/local/bin
 COPY --from=deps /opt/models/fastembed /opt/models/fastembed
 ENV FASTEMBED_CACHE_PATH=/opt/models/fastembed
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 libexpat1 tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa \
+    libstdc++6 libexpat1 tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
+    tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-tha \
     poppler-utils fonts-liberation fonts-dejavu-core && \
     rm -rf /var/lib/apt/lists/*
 COPY backend/pyproject.toml .
@@ -53,7 +54,8 @@ ENV FASTEMBED_CACHE_PATH=/opt/models/fastembed \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 libexpat1 tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa \
+    libstdc++6 libexpat1 tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
+    tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-tha \
     poppler-utils fonts-liberation fonts-dejavu-core && \
     rm -rf /var/lib/apt/lists/*
 USER appuser
