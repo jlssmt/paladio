@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "사진을 업로드하지 못했습니다.",
     "attachment_remove": "{name} 제거",
     "attachment_uploading": "사진 업로드 중",
-    "photo_only_message": "영수증 사진"
+    "photo_only_message": "영수증 사진",
+    "attach_camera": "카메라",
+    "attach_gallery": "갤러리"
   },
   "trip_config": {
     "activity_history_btn": "활동 기록",

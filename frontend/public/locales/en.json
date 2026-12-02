@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "Could not upload the photo.",
     "attachment_remove": "Remove {name}",
     "attachment_uploading": "Uploading photo",
-    "photo_only_message": "Receipt photo"
+    "photo_only_message": "Receipt photo",
+    "attach_camera": "Camera",
+    "attach_gallery": "Gallery"
   },
   "trip_config": {
     "activity_history_btn": "ACTIVITY HISTORY",

@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "Das Foto konnte nicht hochgeladen werden.",
     "attachment_remove": "{name} entfernen",
     "attachment_uploading": "Foto wird hochgeladen",
-    "photo_only_message": "Belegfoto"
+    "photo_only_message": "Belegfoto",
+    "attach_camera": "Kamera",
+    "attach_gallery": "Galerie"
   },
   "trip_config": {
     "activity_history_btn": "AKTIVITÄTSVERLAUF",

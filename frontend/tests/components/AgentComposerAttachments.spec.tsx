@@ -49,7 +49,7 @@ test.describe('AgentComposer receipt photos', () => {
       />
     );
 
-    await component.locator('input[type=file]').setInputFiles(imageFile());
+    await component.locator('input[type=file]:not([capture])').setInputFiles(imageFile());
     await expect(component.getByAltText('IMG_1.jpg')).toBeVisible();
     resolveUpload?.('upl_1');
 
@@ -71,13 +71,13 @@ test.describe('AgentComposer receipt photos', () => {
       />
     );
 
-    await component.locator('input[type=file]').setInputFiles(imageFile('IMG_2.jpg'));
+    await component.locator('input[type=file]:not([capture])').setInputFiles(imageFile('IMG_2.jpg'));
     await expect(component.getByAltText('IMG_2.jpg')).toBeVisible();
     await component.getByRole('button', { name: 'Remove IMG_2.jpg' }).click();
     await expect(component.getByAltText('IMG_2.jpg')).toHaveCount(0);
     await expect(component.getByTitle('Send Message (Enter)')).toBeDisabled();
 
-    await component.locator('input[type=file]').setInputFiles(imageFile('IMG_3.jpg'));
+    await component.locator('input[type=file]:not([capture])').setInputFiles(imageFile('IMG_3.jpg'));
     await expect(component.getByAltText('IMG_3.jpg')).toBeVisible();
     await component.getByTitle('Send Message (Enter)').click();
 
@@ -94,7 +94,7 @@ test.describe('AgentComposer receipt photos', () => {
       />
     );
 
-    await component.locator('input[type=file]').setInputFiles([
+    await component.locator('input[type=file]:not([capture])').setInputFiles([
       imageFile('IMG_1.jpg'),
       imageFile('IMG_2.jpg'),
       imageFile('IMG_3.jpg'),
@@ -130,5 +130,113 @@ test.describe('AgentComposer receipt photos', () => {
     expect(micBox!.x + micBox!.width).toBeLessThanOrEqual(360);
     expect(sendBox!.x + sendBox!.width).toBeLessThanOrEqual(360);
     expect(await component.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
+  });
+
+  test('opens the attachment menu and closes it on Escape or an outside click', async ({ mount, page }) => {
+    const component = await mount(
+      <AgentComposer
+        onSendMessage={() => {}}
+        uploadAttachment={async () => 'upl_1'}
+        onCancel={() => {}}
+        isWorking={false}
+      />
+    );
+
+    const trigger = component.getByRole('button', { name: 'Attach receipt photo' });
+    await trigger.click();
+    const menu = component.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(component.getByRole('menuitem', { name: 'Camera' })).toBeVisible();
+    await expect(component.getByRole('menuitem', { name: 'Gallery' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await page.mouse.click(1100, 20);
+    await expect(menu).toHaveCount(0);
+  });
+
+  test('uses the camera input for Camera and the multiple gallery input for Gallery', async ({ mount, page }) => {
+    const component = await mount(
+      <AgentComposer
+        onSendMessage={() => {}}
+        uploadAttachment={async () => 'upl_1'}
+        onCancel={() => {}}
+        isWorking={false}
+      />
+    );
+
+    const cameraInput = component.locator('input[type=file][capture="environment"]');
+    const galleryInput = component.locator('input[type=file]:not([capture])');
+    await expect(cameraInput).toHaveAttribute('accept', 'image/*');
+    expect(await cameraInput.getAttribute('multiple')).toBeNull();
+    await expect(galleryInput).toHaveAttribute('multiple', '');
+
+    await component.getByRole('button', { name: 'Attach receipt photo' }).click();
+    const cameraChooserPromise = page.waitForEvent('filechooser');
+    await component.getByRole('menuitem', { name: 'Camera' }).click();
+    const cameraChooser = await cameraChooserPromise;
+    expect(cameraChooser.isMultiple()).toBe(false);
+    await cameraChooser.setFiles(imageFile('camera.jpg'));
+    await expect(component.getByAltText('camera.jpg')).toBeVisible();
+    await expect(component.getByRole('menu')).toHaveCount(0);
+
+    await component.getByRole('button', { name: 'Attach receipt photo' }).click();
+    const galleryChooserPromise = page.waitForEvent('filechooser');
+    await component.getByRole('menuitem', { name: 'Gallery' }).click();
+    const galleryChooser = await galleryChooserPromise;
+    expect(galleryChooser.isMultiple()).toBe(true);
+    await galleryChooser.setFiles([imageFile('IMG_1.jpg'), imageFile('IMG_2.jpg')]);
+    await expect(component.getByAltText('IMG_1.jpg')).toBeVisible();
+    await expect(component.getByAltText('IMG_2.jpg')).toBeVisible();
+  });
+
+  test('keeps the menu fully inside a 360px viewport', async ({ mount, page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await installSpeechMock(page);
+    const component = await mount(
+      <div style={{ width: 360, paddingTop: 300 }}>
+        <AgentComposer
+          onSendMessage={() => {}}
+          uploadAttachment={async () => 'upl_1'}
+          onCancel={() => {}}
+          isWorking={false}
+        />
+      </div>
+    );
+
+    await component.getByRole('button', { name: 'Attach receipt photo' }).click();
+    const menuBox = await component.getByRole('menu').boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.y).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(360);
+    expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(640);
+
+    const trigger = component.getByRole('button', { name: 'Attach receipt photo' });
+    const send = component.getByTitle('Send Message (Enter)');
+    const mic = component.getByRole('button', { name: 'Start voice input' });
+    expect((await trigger.boundingBox())!.x + 32).toBeLessThanOrEqual(360);
+    expect((await mic.boundingBox())!.x + 32).toBeLessThanOrEqual(360);
+    expect((await send.boundingBox())!.x + 32).toBeLessThanOrEqual(360);
+  });
+
+  test('disables the attachment menu while the agent is working', async ({ mount }) => {
+    const component = await mount(
+      <AgentComposer
+        onSendMessage={() => {}}
+        uploadAttachment={async () => 'upl_1'}
+        onCancel={() => {}}
+        isWorking
+      />
+    );
+
+    await expect(component.getByRole('button', { name: 'Attach receipt photo' })).toBeDisabled();
+    await expect(component.getByRole('menu')).toHaveCount(0);
   });
 });

@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "تعذر رفع الصورة.",
     "attachment_remove": "إزالة {name}",
     "attachment_uploading": "جارٍ رفع الصورة",
-    "photo_only_message": "صورة الإيصال"
+    "photo_only_message": "صورة الإيصال",
+    "attach_camera": "الكاميرا",
+    "attach_gallery": "المعرض"
   },
   "trip_config": {
     "activity_history_btn": "سجل النشاط",

@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "照片上传失败。",
     "attachment_remove": "移除 {name}",
     "attachment_uploading": "正在上传照片",
-    "photo_only_message": "收据照片"
+    "photo_only_message": "收据照片",
+    "attach_camera": "相机",
+    "attach_gallery": "相册"
   },
   "trip_config": {
     "activity_history_btn": "变更历史记录",

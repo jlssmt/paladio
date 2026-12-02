@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "Impossible de téléverser la photo.",
     "attachment_remove": "Retirer {name}",
     "attachment_uploading": "Téléversement de la photo",
-    "photo_only_message": "Photo du reçu"
+    "photo_only_message": "Photo du reçu",
+    "attach_camera": "Appareil photo",
+    "attach_gallery": "Galerie"
   },
   "trip_config": {
     "activity_history_btn": "HISTORIQUE D'ACTIVITÉ",

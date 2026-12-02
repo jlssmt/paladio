@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "写真をアップロードできませんでした。",
     "attachment_remove": "{name}を削除",
     "attachment_uploading": "写真をアップロード中",
-    "photo_only_message": "レシート写真"
+    "photo_only_message": "レシート写真",
+    "attach_camera": "カメラ",
+    "attach_gallery": "ギャラリー"
   },
   "trip_config": {
     "activity_history_btn": "変更履歴",

@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "Não foi possível carregar a foto.",
     "attachment_remove": "Remover {name}",
     "attachment_uploading": "A carregar foto",
-    "photo_only_message": "Foto do recibo"
+    "photo_only_message": "Foto do recibo",
+    "attach_camera": "Câmara",
+    "attach_gallery": "Galeria"
   },
   "trip_config": {
     "activity_history_btn": "HISTÓRICO DE ATIVIDADE",

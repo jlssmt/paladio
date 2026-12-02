@@ -4037,7 +4037,9 @@
     "attachment_upload_failed": "Impossibile caricare la foto.",
     "attachment_remove": "Rimuovi {name}",
     "attachment_uploading": "Caricamento foto",
-    "photo_only_message": "Foto dello scontrino"
+    "photo_only_message": "Foto dello scontrino",
+    "attach_camera": "Fotocamera",
+    "attach_gallery": "Galleria"
   },
   "trip_config": {
     "activity_history_btn": "CRONOLOGIA ATTIVITÀ",
