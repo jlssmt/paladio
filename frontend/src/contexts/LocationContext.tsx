@@ -23,6 +23,11 @@ const STALE_FIX_MS = 2 * 60 * 1000;
 const MIN_MOVE_M = 50;
 
 const LocationContext = createContext<LocationContextValue | null>(null);
+const DISABLED_LOCATION: LocationContextValue = {
+  enabled: false,
+  position: null,
+  toggle: () => {},
+};
 
 function persistEnabled(enabled: boolean) {
   try {
@@ -133,9 +138,5 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useDeviceLocation(): LocationContextValue {
-  const ctx = useContext(LocationContext);
-  if (!ctx) {
-    throw new Error('useDeviceLocation must be used within LocationProvider');
-  }
-  return ctx;
+  return useContext(LocationContext) ?? DISABLED_LOCATION;
 }
