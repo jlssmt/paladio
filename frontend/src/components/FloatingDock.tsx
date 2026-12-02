@@ -107,7 +107,7 @@ export function FloatingDock() {
 
   return (
     <>
-      {/* Bottom hover activation zone & peek affordance */}
+      {/* Hover-only: touch phones use the AuthGuard mobile header menu instead of a second nav. */}
       <div
         className={styles.triggerZone}
         onMouseEnter={() => {

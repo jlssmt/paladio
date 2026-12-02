@@ -32,6 +32,7 @@ import { GeoPoint, getDeviceNearbyCircleParam } from '@/utils/deviceLocation';
 import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
 import { isPointInPolygon, computeClusterPolygon } from '@/utils/clusterHull';
 import { getDayColor, SpatialCircleFilter } from './TripMapView';
+import styles from './TripUnifiedSidebar.module.css';
 import {
   startCustomDragPreview,
   cleanupCustomDragPreview,
@@ -161,6 +162,7 @@ export function isCustomPoi(p: { id?: string; match_type?: string; source?: stri
 
 export interface TripUnifiedSidebarProps {
   isOpen: boolean;
+  isInspectorOpen?: boolean;
   onToggle: () => void;
   tripId?: string;
   tripStartDate?: string;
@@ -1372,6 +1374,7 @@ export function RatingStarFilterDropdown({ value, onChange }: RatingStarFilterDr
 
 export function TripUnifiedSidebar({
   isOpen,
+  isInspectorOpen,
   onToggle,
   tripId,
   tripStartDate,
@@ -2906,6 +2909,8 @@ export function TripUnifiedSidebar({
       <button
         type="button"
         data-testid="sidebar-expand-btn"
+        className={styles.expandHandle}
+        data-inspector-open={isInspectorOpen}
         onClick={onToggle}
         aria-label={t('workspace.open_sidebar')}
         data-tooltip={t('workspace.open_sidebar')}
@@ -2918,14 +2923,11 @@ export function TripUnifiedSidebar({
           top: '16px',
           left: 0,
           alignSelf: 'flex-start',
-          width: '26px',
-          height: '42px',
           borderRadius: '0 10px 10px 0',
           background: 'var(--color-surface-card)',
           border: '1px solid var(--color-border)',
           borderLeft: 'none',
           boxShadow: 'var(--shadow-md)',
-          display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           cursor: 'pointer',
@@ -2960,12 +2962,10 @@ export function TripUnifiedSidebar({
       >
         <aside
           data-testid="trip-unified-sidebar"
+          className={styles.panel}
+          data-route={activeTab === 'route'}
           style={{
             pointerEvents: isOpen ? 'auto' : 'none',
-            width:
-              activeTab === 'route'
-                ? 'min(380px, calc(100vw - 32px))'
-                : 'min(520px, calc(100vw - 32px))',
             height: '100%',
             background: 'var(--color-surface-card, #FFFFFF)',
             borderRadius: '24px',
@@ -2980,6 +2980,8 @@ export function TripUnifiedSidebar({
         >
           {/* Top Navigation Pill Tabs (Matching Photo Structure) */}
           <div
+            data-testid="sidebar-top-bar"
+            className={styles.topBar}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -3028,7 +3030,7 @@ export function TripUnifiedSidebar({
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                       <polygon points="3 11 22 2 13 21 11 13 3 11" />
                     </svg>
-                    {activeTab === 'route' && <span>{t('sidebar.tab_route')}</span>}
+                    {activeTab === 'route' && <span className={styles.tabLabel}>{t('sidebar.tab_route')}</span>}
                   </button>
 
                   {/* Search Tab */}
@@ -3065,7 +3067,7 @@ export function TripUnifiedSidebar({
                     }}
                   >
                     <SearchIcon size={13} color="currentColor" />
-                    {activeTab === 'search' && <span>{t('sidebar.tab_search')}</span>}
+                    {activeTab === 'search' && <span className={styles.tabLabel}>{t('sidebar.tab_search')}</span>}
                   </button>
 
                   {/* Transit Tab */}
@@ -3101,7 +3103,7 @@ export function TripUnifiedSidebar({
                       <path d="M5 21l2-3" />
                       <path d="M19 21l-2-3" />
                     </svg>
-                    {activeTab === 'transit' && <span>{t('sidebar.tab_transit')}</span>}
+                    {activeTab === 'transit' && <span className={styles.tabLabel}>{t('sidebar.tab_transit')}</span>}
                   </button>
 
                   {/* Weather Tab */}
@@ -3132,7 +3134,7 @@ export function TripUnifiedSidebar({
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
                     </svg>
-                    {activeTab === 'weather' && <span>{t('sidebar.tab_weather')}</span>}
+                    {activeTab === 'weather' && <span className={styles.tabLabel}>{t('sidebar.tab_weather')}</span>}
                   </button>
 
                   {/* Collections Tab */}
@@ -3171,7 +3173,7 @@ export function TripUnifiedSidebar({
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                     </svg>
-                    {activeTab === 'saved' && <span>{t('sidebar.tab_collections')}</span>}
+                    {activeTab === 'saved' && <span className={styles.tabLabel}>{t('sidebar.tab_collections')}</span>}
                   </button>
 
                   {/* Agent Tab */}
@@ -3203,13 +3205,14 @@ export function TripUnifiedSidebar({
                       <circle cx="12" cy="12" r="10" />
                       <polygon points="12 8 8 16 12 14 16 16 12 8" />
                     </svg>
-                    {activeTab === 'agent' && <span>{t('sidebar.tab_agent_short')}</span>}
+                    {activeTab === 'agent' && <span className={styles.tabLabel}>{t('sidebar.tab_agent_short')}</span>}
                   </button>
                 </div>
 
                 {/* Right Area: Day View Indicator (Search & Saved tabs) or Edit/Solve Actions (Route tab) */}
                 {activeTab !== 'route' ? (
                   <div
+                    data-testid="sidebar-day-indicator"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -4910,6 +4913,7 @@ export function TripUnifiedSidebar({
         <button
           type="button"
           data-testid="sidebar-collapse-btn"
+          className={styles.collapseHandle}
           onClick={onToggle}
           aria-label={t('sidebar.close_sidebar')}
           data-tooltip={t('sidebar.close_sidebar')}
@@ -4919,8 +4923,6 @@ export function TripUnifiedSidebar({
             alignSelf: 'flex-start',
             marginTop: '16px',
             marginLeft: '-1px',
-            width: '26px',
-            height: '42px',
             borderRadius: '0 10px 10px 0',
             background: 'var(--color-surface-card, #FFFFFF)',
             border: '1px solid var(--color-border)',

@@ -30,6 +30,7 @@ import { TripPhotosView } from './TripPhotosView';
 import { TripWalletView } from './wallet/TripWalletView';
 import { WorkspaceContextData } from '@/components/trip-agent';
 import { TripPrintDossier } from './TripPrintDossier';
+import styles from './TripWorkspace.module.css';
 
 interface TripWorkspaceProps {
   trip: Trip;
@@ -58,6 +59,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   const [isEditMode, setIsEditMode] = useState(false);
   const [isReoptimizing, setIsReoptimizing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<PoiCategoryType | null>(null);
   const [focusedPlace, setFocusedPlace] = useState<(PlaceItem & { timestamp?: number }) | null>(null);
   const [transitMode, setTransitMode] = useState<'simple' | 'detailed'>('simple');
@@ -175,9 +177,27 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
     }
   }, []);
 
-  const handleToggleSidebar = useCallback(() => {
-    setIsSidebarOpen((prev) => !prev);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 640px)');
+    const update = () => setIsMobile(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
   }, []);
+
+  // Phones show one side panel at a time: opening the inspector closes the left sidebar.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- phones show one side panel at a time
+    if (isMobile && inspectedPoiId) setIsSidebarOpen(false);
+  }, [isMobile, inspectedPoiId]);
+
+  const handleToggleSidebar = useCallback(() => {
+    if (!isSidebarOpen && isMobile) {
+      setInspectedPoiId(null);
+      setInspectedPoiFallback(null);
+    }
+    setIsSidebarOpen(!isSidebarOpen);
+  }, [isSidebarOpen, isMobile]);
 
   const handleTabChange = useCallback((tab: WorkspaceTab) => {
     React.startTransition(() => {
@@ -669,7 +689,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
       setInspectedPoiId(id);
       setInspectedPoiFallback(fallbackData || null);
       setRenderedPoi({ id, fallback: fallbackData || null });
-      setIsSidebarOpen(true);
+      setIsSidebarOpen(!isMobile);
 
       if (!shouldFocus) {
         return;
@@ -690,7 +710,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
         });
       }
     },
-    []
+    [isMobile]
   );
 
   // Check for deep-linked POI inspection via query parameters
@@ -777,6 +797,10 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
       isDraggingPoiRef.current = true;
       setIsDraggingPoi(true);
       setIsSidebarOpen(true);
+      if (isMobile) {
+        setInspectedPoiId(null);
+        setInspectedPoiFallback(null);
+      }
     };
     const handleDragStart = (e: DragEvent) => {
       const target = e.target as HTMLElement | null;
@@ -841,7 +865,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
       window.removeEventListener('paladio:inspect-poi', handleInspectPoiEvent);
       window.removeEventListener('paladio:poi-deleted', handlePoiDeleted);
     };
-  }, [handleInspectPoi]);
+  }, [handleInspectPoi, isMobile]);
 
   const handleFocusFromDrawer = useCallback(
     (poi: { id?: string; lat: number; lng: number; name: string; category: string; durationMins?: number; costEur?: number }) => {
@@ -1085,6 +1109,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
           {/* Unified Floating Tactical Command Panel */}
           <TripUnifiedSidebar
             isOpen={isSidebarOpen}
+            isInspectorOpen={isInspectorOpen}
             onToggle={handleToggleSidebar}
             tripId={trip.id}
             tripStartDate={trip.start_date}
@@ -1159,7 +1184,8 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
           {/* Right Floating POI Details Drawer with External Arrow Tab */}
           {renderedPoi && (
             <div
-              className="paladio-drawer-panel"
+              className={`paladio-drawer-panel ${styles.inspectorDrawer}`}
+              data-open={isInspectorOpen}
               style={{
                 position: 'absolute',
                 top: '16px',
@@ -1170,7 +1196,6 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
                 display: 'flex',
                 alignItems: 'flex-start',
                 pointerEvents: 'none',
-                transform: isInspectorOpen ? 'translateX(0)' : 'translateX(calc(100% - 10px))',
                 transition: 'transform var(--transition-gentle)',
               }}
             >
@@ -1187,13 +1212,12 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
                       }
                 }
                 aria-label={isInspectorOpen ? t('workspace.close_poi_details_aria') : t('workspace.reopen_poi_details_aria')}
+                className={styles.inspectorArrow}
                 style={{
                   pointerEvents: 'auto',
                   alignSelf: 'flex-start',
                   marginTop: '16px',
                   marginRight: '-1px',
-                  width: '26px',
-                  height: '42px',
                   borderRadius: '10px 0 0 10px',
                   background: 'var(--color-surface-card, #FFFFFF)',
                   border: '1px solid var(--color-border)',
@@ -1254,7 +1278,10 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
                   onSelectTransitLine={setActiveTransitLine}
                   onUpdatePoi={handleUpdatePoi}
                   onDragStartPoi={() => {
-                    if (!isSidebarOpen) setIsSidebarOpen(true);
+                    if (!isSidebarOpen) {
+                      setIsSidebarOpen(true);
+                      if (isMobile) setInspectedPoiId(null);
+                    }
                     window.dispatchEvent(new CustomEvent('paladio:switch-to-route'));
                   }}
                 />

@@ -2,9 +2,12 @@ import { test, expect } from '@playwright/experimental-ct-react';
 import { TripWorkspaceHeader } from '../../src/components/trip-workspace/TripWorkspaceHeader';
 import { TripSpeedDial } from '../../src/components/trip-workspace/TripSpeedDial';
 import { TripUnifiedSidebar } from '../../src/components/trip-workspace/TripUnifiedSidebar';
+import { LocationProvider } from '../../src/contexts/LocationContext';
 import { DayOutput, OptimizationResult, ScheduledPoi } from '../../src/types/domain';
 import type { TripTicket } from '../../src/hooks/useTripTickets';
 import { getHotelStayLabels, isSyntheticHotelAnchorPath } from '../../src/utils/hotelTimeline';
+import deDict from '../../public/locales/de.json';
+import { TripWorkspaceHarness } from './TripWorkspaceHarness';
 
 function scheduledStop(id: string, category: string, start: string, end = start): ScheduledPoi {
   return {
@@ -300,7 +303,7 @@ test.describe('Trip Workspace Renovated Components', () => {
   test('TripWorkspaceHeader renders destination, tabs, and handles tab switching', async ({ mount }) => {
     let currentTab = 'plan';
     const component = await mount(
-      <TripWorkspaceHeader
+      <LocationProvider><TripWorkspaceHeader
         destination="Iceland: The Ring Road"
         startDate="2027-09-12"
         endDate="2027-09-18"
@@ -308,7 +311,8 @@ test.describe('Trip Workspace Renovated Components', () => {
         onTabChange={(tab) => {
           currentTab = tab;
         }}
-      />
+        />
+      </LocationProvider>
     );
 
     await expect(component.getByText('Iceland: The Ring Road')).toBeVisible();
@@ -332,13 +336,14 @@ test.describe('Trip Workspace Renovated Components', () => {
   test('TripWorkspaceHeader renders animated sliding pill indicator and transitions on tab click', async ({ mount }) => {
     let currentTab = 'plan';
     const component = await mount(
-      <TripWorkspaceHeader
+      <LocationProvider><TripWorkspaceHeader
         destination="Iceland: The Ring Road"
         activeTab={currentTab as any}
         onTabChange={(tab) => {
           currentTab = tab;
         }}
-      />
+        />
+      </LocationProvider>
     );
 
     const nav = component.getByRole('tablist');
@@ -1282,5 +1287,339 @@ test.describe('Trip Workspace Renovated Components', () => {
     await page.evaluate(() => {
       window.dispatchEvent(new CustomEvent('paladio:drag-ended'));
     });
+  });
+});
+
+
+
+
+
+test.describe('TripWorkspaceHeader at phone widths', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('fits 360px and 390px with back link, tabs and actions reachable', async ({ mount, page }, testInfo) => {
+    let changedTab = '';
+    const component = await mount(
+      <LocationProvider><TripWorkspaceHeader
+        destination="Iceland: The Ring Road"
+        startDate="2027-09-12"
+        endDate="2027-09-18"
+        activeTab="plan"
+        onTabChange={(tab) => {
+          changedTab = tab;
+        }}
+        />
+      </LocationProvider>
+    );
+
+    const header = page.locator('header');
+    const expectFits = async (width: number) => {
+      const { scrollWidth, clientWidth } = await header.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+      expect(clientWidth).toBe(width);
+    };
+
+    await expectFits(360);
+    await expect(component.getByRole('link', { name: 'Control Center' })).toBeInViewport();
+    await expect(component.getByRole('heading', { level: 1 })).toBeInViewport();
+    for (const name of ['Plan', 'Wallet', 'Costs', 'Photos', 'Configuration']) {
+      await expect(component.getByRole('button', { name })).toBeInViewport();
+    }
+    const share = component.getByTestId('trip-share-button');
+    await expect(share).toBeInViewport();
+    await share.click();
+    await component.getByRole('button', { name: 'Costs' }).click();
+    expect(changedTab).toBe('costs');
+
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-360.png') });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectFits(390);
+    await expect(component.getByRole('link', { name: 'Control Center' })).toBeInViewport();
+    await expect(component.getByRole('heading', { level: 1 })).toBeInViewport();
+    await expect(component.getByRole('button', { name: 'Configuration' })).toBeInViewport();
+    await expect(share).toBeInViewport();
+
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-390.png') });
+
+    await page.route('**/locales/de.json', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(deDict) });
+    });
+    await page.evaluate(async () => {
+      const store = (window as any).__PALADIO_LOCALE_STORE__;
+      await store.getState().setLocale('de');
+    });
+    await expect(component.getByRole('button', { name: 'Konfiguration' })).toBeInViewport();
+    await expectFits(390);
+    await expect(share).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-390-de.png') });
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expectFits(360);
+    await expect(share).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-360-de.png') });
+  });
+});
+
+test.describe('TripWorkspaceHeader at desktop width', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('keeps text labels and fits at 1280px', async ({ mount, page }, testInfo) => {
+    const component = await mount(
+      <LocationProvider><TripWorkspaceHeader
+        destination="Iceland: The Ring Road"
+        startDate="2027-09-12"
+        endDate="2027-09-18"
+        activeTab="plan"
+        onTabChange={() => {}}
+        />
+      </LocationProvider>
+    );
+
+    const header = page.locator('header');
+    const { scrollWidth, clientWidth } = await header.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+
+    for (const label of ['Plan', 'Wallet', 'Costs', 'Photos', 'Configuration', 'Share Expedition']) {
+      await expect(component.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(component.getByRole('link', { name: 'Control Center' })).toBeVisible();
+
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-1280.png') });
+
+    await page.route('**/locales/de.json', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(deDict) });
+    });
+    await page.evaluate(async () => {
+      const store = (window as any).__PALADIO_LOCALE_STORE__;
+      await store.getState().setLocale('de');
+    });
+    await expect(component.getByText('Konfiguration', { exact: true })).toBeVisible();
+    const deWidths = await header.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(deWidths.scrollWidth).toBeLessThanOrEqual(deWidths.clientWidth);
+    await page.screenshot({ path: testInfo.outputPath('mobile-header-after-1280-de.png') });
+  });
+});
+
+
+test.describe('TripUnifiedSidebar at phone widths', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('tool tabs and day pill fit 360px and 390px in en and de', async ({ mount, page }, testInfo) => {
+    const days: DayOutput[] = [{ day: 1, theme: 'Old Town', itinerary: { path: [] } }];
+    await mount(
+      <LocationProvider>
+        <TripUnifiedSidebar
+          isOpen={true}
+          onToggle={() => {}}
+          destinationCity="Barcelona"
+          days={days}
+          selectedDay="all"
+          onSelectDay={() => {}}
+          categoryFilter={null}
+          onCategoryFilterChange={() => {}}
+          sidebarTab="search"
+        />
+      </LocationProvider>
+    );
+
+    await expect(page.getByTestId('trip-unified-sidebar')).toBeVisible();
+    await expect(page.getByTestId('sidebar-top-bar')).toBeVisible();
+
+    const expectFits = async (width: number) => {
+      const state = await page.evaluate(() => {
+        const get = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+        const top = get('sidebar-top-bar');
+        const aside = get('trip-unified-sidebar');
+        const pill = get('sidebar-day-indicator');
+        const chevron = get('sidebar-collapse-btn');
+        const tabs = Array.from(top.querySelectorAll('[data-testid^="tab-"]')) as HTMLElement[];
+        const rect = (el: HTMLElement) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        };
+        return {
+          topFits: top.scrollWidth <= top.clientWidth,
+          panel: rect(aside),
+          pill: rect(pill),
+          chevron: rect(chevron),
+          tabs: tabs.map(rect),
+        };
+      });
+      expect(state.topFits).toBe(true);
+      expect(state.panel.right).toBeLessThanOrEqual(width);
+      expect(state.pill.right).toBeLessThanOrEqual(state.panel.right);
+      expect(state.chevron.right).toBeLessThanOrEqual(width);
+      expect(state.chevron.left).toBeLessThan(state.panel.right);
+      expect(state.chevron.right).toBeLessThanOrEqual(state.panel.right);
+      for (const tab of state.tabs) {
+        expect(tab.right).toBeLessThanOrEqual(state.panel.right);
+        expect(tab.right).toBeLessThanOrEqual(state.chevron.left);
+      }
+    };
+
+    const assertControlsReachable = async () => {
+      for (const id of ['tab-route', 'tab-search', 'tab-transit', 'tab-weather', 'tab-saved', 'tab-agent']) {
+        await expect(page.getByTestId(id)).toBeInViewport();
+      }
+      await expect(page.getByTestId('sidebar-day-indicator')).toBeInViewport();
+      await expect(page.getByTestId('sidebar-collapse-btn')).toBeInViewport();
+    };
+
+    await expectFits(360);
+    await assertControlsReachable();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-after-360-en.png') });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    await expectFits(390);
+    await assertControlsReachable();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-after-390-en.png') });
+
+    await page.route('**/locales/de.json', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(deDict) });
+    });
+    await page.evaluate(async () => {
+      const store = (window as any).__PALADIO_LOCALE_STORE__;
+      await store.getState().setLocale('de');
+    });
+    await expect(page.getByTestId('tab-saved')).toHaveAttribute('aria-label', 'Sammlungen');
+    await expect(page.getByText('Suche', { exact: true })).toBeHidden();
+    await expect(page.getByTestId('sidebar-day-indicator')).toHaveText('ALLE TAGE');
+
+    await expectFits(390);
+    await assertControlsReachable();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-after-390-de.png') });
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.waitForTimeout(350);
+    await expectFits(360);
+    await assertControlsReachable();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-after-360-de.png') });
+  });
+});
+
+test.describe('TripWorkspace side panel handles at phone widths', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('left and right panel handles never overlap and stay tappable', async ({ mount, page }, testInfo) => {
+    test.setTimeout(30000);
+    const trip = {
+      id: 'trip-1',
+      destination: 'Barcelona',
+      start_date: '2027-09-12',
+      end_date: '2027-09-18',
+      itinerary_data: {
+        days: [{ day: 1, theme: 'Old Town', itinerary: { path: [] } }],
+        metadata: { engine: 'test', version: '1', nodes_evaluated: 0 },
+        total_trip_cost: 0,
+      },
+    };
+    await mount(<TripWorkspaceHarness trip={trip} />);
+
+    const assertTappable = async (id: string) => {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box).not.toBeNull();
+      expect(Math.round(box!.width)).toBeGreaterThanOrEqual(36);
+      expect(Math.round(box!.height)).toBeGreaterThanOrEqual(36);
+      const hit = await page.evaluate((testId) => {
+        const el = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(target && (target === el || el.contains(target)));
+      }, id);
+      expect(hit).toBe(true);
+    };
+
+    const assertNoOverlap = async (leftId: string, rightId: string) => {
+      const left = await page.getByTestId(leftId).boundingBox();
+      const right = await page.getByTestId(rightId).boundingBox();
+      expect(left && right).toBeTruthy();
+      const intersects =
+        left!.x < right!.x + right!.width &&
+        right!.x < left!.x + left!.width &&
+        left!.y < right!.y + right!.height &&
+        right!.y < left!.y + left!.height;
+      expect(intersects).toBe(false);
+    };
+
+    // Open a POI so the inspector tab exists: the phone layout keeps only the inspector open.
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() => {
+            window.dispatchEvent(
+              new CustomEvent('paladio:inspect-poi', {
+                detail: { id: 'poi-1', fallbackData: { name: 'Test POI', category: 'attraction', lat: 41.4, lng: 2.17 } },
+              })
+            );
+          });
+          return page.getByTestId('poi-inspector-close-arrow').count();
+        },
+        { timeout: 10000 }
+      )
+      .toBeGreaterThan(0);
+    await expect(page.getByTestId('poi-inspector-close-arrow')).toBeVisible();
+    await expect(page.getByTestId('sidebar-expand-btn')).toBeHidden();
+    await page.waitForTimeout(400);
+    await assertTappable('poi-inspector-close-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-360-inspector-open.png') });
+
+    // Close inspector: left expand and right reopen handles are both visible.
+    await page.getByTestId('poi-inspector-close-arrow').click();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await expect(page.getByTestId('sidebar-expand-btn')).toBeVisible();
+    await page.waitForTimeout(400);
+    await assertNoOverlap('sidebar-expand-btn', 'poi-inspector-reopen-arrow');
+    await assertTappable('sidebar-expand-btn');
+    await assertTappable('poi-inspector-reopen-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-360-both-closed.png') });
+
+    // Left sidebar open, inspector closed: both handles visible and tappable.
+    await page.getByTestId('sidebar-expand-btn').click();
+    await expect(page.getByTestId('sidebar-collapse-btn')).toBeVisible();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await page.waitForTimeout(400);
+    await assertNoOverlap('sidebar-collapse-btn', 'poi-inspector-reopen-arrow');
+    await assertTappable('sidebar-collapse-btn');
+    await assertTappable('poi-inspector-reopen-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-360-sidebar-open.png') });
+
+    // Repeat the open state at 390.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    await expect(page.getByTestId('sidebar-collapse-btn')).toBeVisible();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await assertNoOverlap('sidebar-collapse-btn', 'poi-inspector-reopen-arrow');
+    await assertTappable('sidebar-collapse-btn');
+    await assertTappable('poi-inspector-reopen-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-390-sidebar-open.png') });
+
+    // Reopening the inspector on a phone closes the left sidebar.
+    await page.getByTestId('poi-inspector-reopen-arrow').click();
+    await expect(page.getByTestId('poi-inspector-close-arrow')).toBeVisible();
+    await expect(page.getByTestId('sidebar-expand-btn')).toBeHidden();
+    await page.waitForTimeout(400);
+    await assertTappable('poi-inspector-close-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-390-inspector-open.png') });
+
+    // Closing it leaves both collapsed handles visible and separate.
+    await page.getByTestId('poi-inspector-close-arrow').click();
+    await expect(page.getByTestId('poi-inspector-reopen-arrow')).toBeVisible();
+    await expect(page.getByTestId('sidebar-expand-btn')).toBeVisible();
+    await page.waitForTimeout(400);
+    await assertNoOverlap('sidebar-expand-btn', 'poi-inspector-reopen-arrow');
+    await assertTappable('sidebar-expand-btn');
+    await assertTappable('poi-inspector-reopen-arrow');
+    await page.screenshot({ path: testInfo.outputPath('handles-after-390-both-closed.png') });
   });
 });
