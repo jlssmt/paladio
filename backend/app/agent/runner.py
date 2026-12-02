@@ -7,10 +7,12 @@ import logging
 import os
 import uuid
 from typing import Any, AsyncGenerator, Optional, Set
+from urllib.parse import urlsplit
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.ollama import OllamaModel
+from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.mcp import MCPToolset
 from app.services.llm_service import LLMService
@@ -335,6 +337,12 @@ class TripAgentRunner:
             model_settings_kwargs: dict[str, Any] = {
                 "max_tokens": max_tokens,
             }
+            if (
+                isinstance(active_model, OpenAIChatModel)
+                and active_model.model_name.split(":", 1)[0] == "deepseek-v4.1-flash"
+                and urlsplit(active_model.base_url).hostname == "ollama.com"
+            ):
+                model_settings_kwargs["openai_reasoning_effort"] = "max"
             if not isinstance(active_model, GoogleModel):
                 model_settings_kwargs["parallel_tool_calls"] = False
             if (

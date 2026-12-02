@@ -8,6 +8,7 @@ from app.agent.toolsets import (
     get_allowed_tool_names,
 )
 from app.mcp.tools.pois import _extract_poi_items
+from app.services.llm_service import LLMConfig, LLMService
 from pydantic_ai.models.test import TestModel
 
 
@@ -48,11 +49,22 @@ def test_poi_extraction_compacts_payload():
 
 
 @pytest.mark.asyncio
-async def test_agent_runner_configures_model_settings_max_tokens(monkeypatch):
-    """Verifies TripAgentRunner passes ModelSettings with max_tokens to Agent."""
+@pytest.mark.parametrize("ollama_cloud", [False, True])
+async def test_agent_runner_configures_model_settings(monkeypatch, ollama_cloud):
     monkeypatch.setenv("TRIP_AGENT_MAX_TOKENS", "768")
-    runner = TripAgentRunner()
-    runner.model = TestModel()
+    model = (
+        LLMService.create_model(
+            LLMConfig(
+                provider="custom_openai",
+                model="deepseek-v4.1-flash",
+                base_url="https://ollama.com/v1",
+                api_key="test-key",
+            )
+        )
+        if ollama_cloud
+        else TestModel()
+    )
+    runner = TripAgentRunner(model=model)
 
     captured_settings = None
 
@@ -126,6 +138,9 @@ async def test_agent_runner_configures_model_settings_max_tokens(monkeypatch):
 
         assert captured_settings is not None
         assert captured_settings.get("max_tokens") == 768
+        assert captured_settings.get("openai_reasoning_effort") == (
+            "max" if ollama_cloud else None
+        )
         assert (
             "extra_body" not in captured_settings
             or captured_settings.get("extra_body") is None
