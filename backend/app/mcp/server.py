@@ -17,11 +17,16 @@ def _build_transport_security() -> TransportSecuritySettings:
     allowed_origins: list[str] = []
     for host in hosts:
         if ":" in host:
-            allowed_hosts.append(f"[{host}]:*")
-            allowed_origins.extend([f"http://[{host}]:*", f"https://[{host}]:*"])
-        else:
-            allowed_hosts.append(f"{host}:*")
-            allowed_origins.extend([f"http://{host}:*", f"https://{host}:*"])
+            host = f"[{host}]"
+        allowed_hosts.extend([host, f"{host}:*"])
+        allowed_origins.extend(
+            [
+                f"http://{host}",
+                f"http://{host}:*",
+                f"https://{host}",
+                f"https://{host}:*",
+            ]
+        )
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=allowed_hosts,
