@@ -9,6 +9,8 @@ import uuid
 from typing import Any, AsyncGenerator, Optional, Set
 from urllib.parse import urlsplit
 
+from httpx import Timeout
+from openai import DEFAULT_TIMEOUT, AsyncOpenAI
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.ollama import OllamaModel
@@ -52,6 +54,29 @@ from app.mcp.tools.context_info import TOOLSETS
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
+
+
+def _trip_agent_connect_timeout(model: Any) -> Timeout | None:
+    """Widen only the SDK's default connect window for HTTPS OpenAI SDK models."""
+    if not isinstance(model, OpenAIChatModel):
+        return None
+    if model.settings and "timeout" in model.settings:
+        return None
+    if urlsplit(model.base_url).scheme != "https":
+        return None
+    client = model.client
+    if not isinstance(client, AsyncOpenAI):
+        return None
+    timeout = client.timeout
+    if timeout != DEFAULT_TIMEOUT or timeout.connect != 5.0:
+        return None
+    # A scalar request timeout is capped at the client's connect default.
+    return Timeout(
+        connect=12.0,
+        read=timeout.read,
+        write=timeout.write,
+        pool=timeout.pool,
+    )
 
 
 def _sum_expenses_in_currency(expenses: list[Any], currency: str) -> float:
@@ -509,6 +534,9 @@ class TripAgentRunner:
             model_settings_kwargs: dict[str, Any] = {
                 "max_tokens": max_tokens,
             }
+            connect_timeout = _trip_agent_connect_timeout(active_model)
+            if connect_timeout is not None:
+                model_settings_kwargs["timeout"] = connect_timeout
             if (
                 isinstance(active_model, OpenAIChatModel)
                 and active_model.model_name.split(":", 1)[0] == "deepseek-v4.1-flash"
