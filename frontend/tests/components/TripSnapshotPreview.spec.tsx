@@ -34,6 +34,7 @@ test('renders a read-only snapshot with its saved timestamp', async ({ mount }) 
   await expect(component.getByText('OFFLINE SNAPSHOT')).toBeVisible();
   await expect(component.getByText(/Saved /)).toBeVisible();
   await expect(component.getByText(/Read-only snapshot/)).toBeVisible();
+  await expect(component.getByText('DAY 1 · May 10')).toBeVisible();
   await expect(component.getByText('Louvre Museum')).toBeVisible();
   await expect(component.getByRole('button')).toHaveCount(0);
 });

@@ -6,6 +6,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { Trip } from '@/hooks/useTrips';
 import { RouteItineraryData } from '@/types/domain';
 import { ChevronLeftIcon } from '@/components/icons';
+import { formatTripCalendarDate, getTripDayCalendarDate } from '@/utils/date';
 
 interface TripSnapshotPreviewProps {
   trip: Trip;
@@ -178,6 +179,10 @@ export function TripSnapshotPreview({
           <div style={{ display: 'grid', gap: '12px', marginTop: '24px' }}>
             {days.map((day) => {
               const stops = day.itinerary?.path ?? [];
+              const dayDate = formatTripCalendarDate(
+                getTripDayCalendarDate(trip.start_date, day.day, day.date),
+                locale
+              );
               return (
                 <section
                   key={day.day}
@@ -198,6 +203,7 @@ export function TripSnapshotPreview({
                     }}
                   >
                     {t('map.day_upper', { day: day.day })}
+                    {dayDate ? ` · ${dayDate}` : ''}
                   </h2>
                   {day.theme && (
                     <p className="font-display" style={{ margin: '4px 0 0', fontSize: '1.05rem' }}>

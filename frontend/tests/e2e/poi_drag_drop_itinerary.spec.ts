@@ -513,7 +513,7 @@ test.describe('POI Drag and Drop into Itinerary E2E', () => {
     });
 
     // Drop onto the Day 1 header (index 0 target)
-    const day1Header = sidebar.getByText('Day 1 — Historic Asakusa');
+    const day1Header = sidebar.getByText(/Day 1.*Historic Asakusa/);
     await expect(day1Header).toBeVisible();
 
     await day1Header.evaluate((el) => {
@@ -667,7 +667,7 @@ test.describe('POI Drag and Drop into Itinerary E2E', () => {
     const meijiCard = page.getByTestId('poi-card-poi-meiji-shrine');
     await expect(meijiCard).toBeVisible({ timeout: 5000 });
 
-    const day1Header = sidebar.getByText('Day 1 — Historic Asakusa');
+    const day1Header = sidebar.getByText(/Day 1.*Historic Asakusa/);
     await day1Header.evaluate((el) => {
       const payload = JSON.stringify({
         source: 'search',

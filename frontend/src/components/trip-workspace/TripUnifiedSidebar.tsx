@@ -24,7 +24,13 @@ import { getApiBaseUrl, getAuthToken, downloadCityPoisApi, fetchCityPoisStatusAp
 import { hydrateDayTransitIndices } from '@/utils/transitFetch';
 import { autoFillDayItineraryHours } from '@/utils/itinerarySchedule';
 import { notify } from '@/utils/notify';
-import { formatTransitDuration, getScheduledPoiTimes, getPoiOpeningHours } from '@/utils/date';
+import {
+  formatTransitDuration,
+  formatTripCalendarDate,
+  getScheduledPoiTimes,
+  getPoiOpeningHours,
+  getTripDayCalendarDate,
+} from '@/utils/date';
 import { getHotelStayLabels, getHotelStopTime, isSyntheticHotelAnchorPath } from '@/utils/hotelTimeline';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -1426,6 +1432,20 @@ export function TripUnifiedSidebar({
   onClearSpatialCircle,
 }: TripUnifiedSidebarProps) {
   const { t, locale } = useTranslation();
+
+  const dayDateLabels = useMemo(() => {
+    const labels = new Map<number, string>();
+    days.forEach((day, index) => {
+      const dayNumber = day.day ?? index + 1;
+      const label = formatTripCalendarDate(
+        getTripDayCalendarDate(tripStartDate, dayNumber, day.date),
+        locale
+      );
+      if (label) labels.set(dayNumber, label);
+    });
+    return labels;
+  }, [days, tripStartDate, locale]);
+
   const { tickets } = useTripTickets(tripId || '');
   const hotelStayLabels = useMemo(
     () => getHotelStayLabels(itinerary, days, tripStartDate, tickets.filter((ticket) => ticket.trip_id === tripId), t),
@@ -3321,6 +3341,7 @@ export function TripUnifiedSidebar({
                       const isSel = selectedDay === d.day;
                       const isDragOver = dragOverDayTab === d.day && draggedDayTab !== d.day;
                       const isPoiDragHover = dragHoveredDay === d.day;
+                      const dateLabel = dayDateLabels.get(d.day);
                       return (
                         <div
                           key={d.day}
@@ -3417,6 +3438,17 @@ export function TripUnifiedSidebar({
                             }}
                           >
                             {t('map.day_upper', { day: d.day })}
+                            {dateLabel && (
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  letterSpacing: '0.02em',
+                                  opacity: isSel ? 0.85 : 0.7,
+                                }}
+                              >
+                                {` · ${dateLabel}`}
+                              </span>
+                            )}
                           </button>
                           {isEditMode && onRemoveDay && (
                             <button
@@ -3599,6 +3631,7 @@ export function TripUnifiedSidebar({
                       const syntheticHotelAnchors = !isEditMode && isSyntheticHotelAnchorPath(path);
                       const isHiddenDraggedSourceDay =
                         draggedPoi !== null && selectedDay !== 'all' && dayObj.day !== selectedDay;
+                      const dateLabel = dayDateLabels.get(dayObj.day);
 
                       return (
                         <div
@@ -3690,13 +3723,29 @@ export function TripUnifiedSidebar({
                               <DayNameInlineEditor
                                 dayNumber={dayObj.day}
                                 theme={dayObj.theme || ''}
-                                dayLabel={t('trips.day_label', { number: dayObj.day })}
+                                dayLabel={`${t('trips.day_label', { number: dayObj.day })}${
+                                  dateLabel ? ` · ${dateLabel}` : ''
+                                }`}
                                 placeholder={t('sidebar.day_name_placeholder') || 'Day theme or name...'}
                                 onSave={(newName) => onRenameDay(dayObj.day, newName)}
                               />
                             ) : (
-                              <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                                {t('trips.day_label', { number: dayObj.day })}{dayObj.theme ? ` — ${dayObj.theme}` : ''}
+                              <span
+                                style={{
+                                  fontSize: '13px',
+                                  fontWeight: 700,
+                                  color: 'var(--color-text-primary)',
+                                  minWidth: 0,
+                                  overflowWrap: 'anywhere',
+                                }}
+                              >
+                                {t('trips.day_label', { number: dayObj.day })}
+                                {dateLabel && (
+                                  <span style={{ fontWeight: 500, color: 'var(--color-text-muted)' }}>
+                                    {` · ${dateLabel}`}
+                                  </span>
+                                )}
+                                {dayObj.theme ? ` — ${dayObj.theme}` : ''}
                               </span>
                             )}
                             <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)', flexShrink: 0 }}>

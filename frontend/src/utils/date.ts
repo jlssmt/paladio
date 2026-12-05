@@ -211,6 +211,51 @@ export function getTripDayDate(startDate?: string | null, selectedDay?: number |
   return new Date().toISOString().slice(0, 10);
 }
 
+const CALENDAR_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/;
+const DAY_MS = 86_400_000;
+const MAX_DATE_MS = 8.64e15;
+
+function parseCalendarDateUtc(value?: string | null): { iso: string; date: Date } | null {
+  const match = typeof value === 'string' ? CALENDAR_DATE_PREFIX.exec(value.trim()) : null;
+  if (!match) return null;
+  const iso = `${match[1]}-${match[2]}-${match[3]}`;
+  const date = new Date(`${iso}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return null;
+  return { iso, date };
+}
+
+/**
+ * Resolves the display date for a trip day. Numbered calendar slots win while
+ * the trip start is valid; an explicit day date is only used when it is not.
+ */
+export function getTripDayCalendarDate(
+  startDate?: string | null,
+  dayNumber?: number | null,
+  dayDate?: string | null
+): string | null {
+  const start = parseCalendarDateUtc(startDate);
+  if (start && typeof dayNumber === 'number' && Number.isSafeInteger(dayNumber) && dayNumber > 0) {
+    const targetMs = start.date.getTime() + (dayNumber - 1) * DAY_MS;
+    if (Number.isFinite(targetMs) && Math.abs(targetMs) <= MAX_DATE_MS) {
+      return new Date(targetMs).toISOString().slice(0, 10);
+    }
+  }
+  return parseCalendarDateUtc(dayDate)?.iso ?? null;
+}
+
+export function formatTripCalendarDate(
+  isoDate?: string | null,
+  localeOverride?: string
+): string {
+  const parsed = parseCalendarDateUtc(isoDate);
+  if (!parsed) return '';
+  return parsed.date.toLocaleDateString(resolveIntlLocale(localeOverride), {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 /**
  * Formats a transit duration (in minutes) into a localized label.
  * Durations over 59 minutes (>= 60m) are displayed in hours (e.g. "1h", "1h 15m").
