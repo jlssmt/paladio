@@ -1,11 +1,14 @@
 """Comprehensive tests for Paladio MCP Server, tool execution, IDOR matrix, and undo."""
 
+import copy
 import uuid
 from datetime import datetime, timezone
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import event, select
 
+from app.application.trip_editing.trip_service import TripService
 from app.db.models import (
     TripModel,
     UserModel,
@@ -374,6 +377,184 @@ async def test_mcp_tier_c_proposal_and_confirmation(
         trip = await db_session.get(TripModel, trip_id)
         d1_stops = trip.itinerary_data["days"][0]["itinerary"]["path"]
         assert any(s["name"] == "Royal Palace of Madrid" for s in d1_stops)
+
+
+@pytest.mark.asyncio
+async def test_mcp_remove_stop_canonical_and_legacy_shapes(
+    seeded_mcp_trip, db_session: AsyncSession, db_engine
+):
+    """Removes canonical nested-POI and legacy flat stops, returning a ChangeSet."""
+    trip_id = seeded_mcp_trip["trip_id"]
+    owner = seeded_mcp_trip["owner"]
+    suffix = seeded_mcp_trip["suffix"]
+    canonical_id = f"stop_nested_{suffix}"
+
+    trip = await db_session.get(TripModel, trip_id)
+    data = copy.deepcopy(trip.itinerary_data)
+    data["days"][0]["itinerary"]["path"].append(
+        {
+            "stop_id": canonical_id,
+            "poi": {
+                "id": f"poi_nested_{suffix}",
+                "name": "Nested Gallery",
+                "category": "MUSEUM",
+            },
+            "duration": 45,
+        }
+    )
+    trip.itinerary_data = data
+    await db_session.commit()
+
+    lock_statements: list[str] = []
+
+    def capture_lock(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement:
+            lock_statements.append(statement)
+
+    event.listen(db_engine.sync_engine, "before_cursor_execute", capture_lock)
+    try:
+        async with with_user_context(user=owner, session=db_session):
+            nested_res = await remove_stop(trip_id=trip_id, stop_id=canonical_id)
+            assert nested_res.ok is True
+            assert nested_res.change_set is not None
+            assert nested_res.change_set["revision"] == 1
+            assert nested_res.change_set["changes"][0]["kind"] == "remove_stop"
+            assert nested_res.change_set["changes"][0]["before"]["poi"]["name"] == (
+                "Nested Gallery"
+            )
+            assert "Nested Gallery" in nested_res.summary
+
+            legacy_res = await remove_stop(
+                trip_id=trip_id, stop_id=seeded_mcp_trip["prado_stop_id"]
+            )
+            assert legacy_res.ok is True
+            assert legacy_res.change_set is not None
+            assert legacy_res.change_set["revision"] == 2
+            assert "Museo del Prado" in legacy_res.summary
+    finally:
+        event.remove(db_engine.sync_engine, "before_cursor_execute", capture_lock)
+
+    assert any("FROM trips" in s for s in lock_statements)
+    await db_session.refresh(trip)
+    remaining_ids = {
+        stop["stop_id"]
+        for day in trip.itinerary_data["days"]
+        for stop in day["itinerary"]["path"]
+    }
+    assert canonical_id not in remaining_ids
+    assert seeded_mcp_trip["prado_stop_id"] not in remaining_ids
+
+
+@pytest.mark.asyncio
+async def test_mcp_remove_stop_rejects_concurrent_lock(
+    seeded_mcp_trip, db_session: AsyncSession, db_engine, monkeypatch
+):
+    """A stop locked after the preflight check is not deleted (stale revision)."""
+    trip_id = seeded_mcp_trip["trip_id"]
+    owner = seeded_mcp_trip["owner"]
+    prado_id = seeded_mcp_trip["prado_stop_id"]
+    other_session = async_sessionmaker(
+        db_engine, class_=AsyncSession, expire_on_commit=False
+    )
+    original_get_trip = TripService.get_trip
+
+    async def racing_get_trip(cls, *args, **kwargs):
+        trip = await original_get_trip(*args, **kwargs)
+        async with other_session() as concurrent:
+            concurrent_trip = await concurrent.get(TripModel, trip_id)
+            data = copy.deepcopy(concurrent_trip.itinerary_data)
+            data["days"][0]["itinerary"]["path"][0]["is_locked"] = True
+            concurrent_trip.itinerary_data = data
+            concurrent_trip.revision = (concurrent_trip.revision or 0) + 1
+            await concurrent.commit()
+        return trip
+
+    monkeypatch.setattr(TripService, "get_trip", classmethod(racing_get_trip))
+
+    async with with_user_context(user=owner, session=db_session):
+        with pytest.raises(HTTPException) as exc:
+            await remove_stop(trip_id=trip_id, stop_id=prado_id)
+        assert exc.value.status_code == 409
+
+    trip = await db_session.get(TripModel, trip_id)
+    await db_session.refresh(trip)
+    assert trip.revision == 1
+    assert any(
+        s["stop_id"] == prado_id
+        for s in trip.itinerary_data["days"][0]["itinerary"]["path"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("stop_payload", "day_locked"),
+    [
+        ({"poi": {"name": "Grand Hotel", "category": "HOTEL"}}, False),
+        ({"poi": {"name": "Flight 123"}, "is_flight_anchor": True}, False),
+        ({"poi": {"name": "Locked Stop"}, "is_locked": True}, False),
+        ({"poi": {"name": "Fixed Stop"}, "is_fixed": True}, False),
+        ({"poi": {"name": "Legacy Locked"}, "locked": True}, False),
+        ({"poi": {"name": "POI Locked", "locked": True}}, False),
+        ({"poi": {"name": "Day Locked"}}, True),
+    ],
+    ids=[
+        "anchor-category-case-insensitive",
+        "explicit-flight-anchor",
+        "stop-is-locked",
+        "stop-is-fixed",
+        "legacy-stop-locked",
+        "poi-locked",
+        "day-locked-stops",
+    ],
+)
+@pytest.mark.asyncio
+async def test_mcp_remove_stop_protected_requires_confirmation(
+    seeded_mcp_trip, db_session: AsyncSession, stop_payload, day_locked
+):
+    """Protected stops are not mutated until confirmed, then removal succeeds."""
+    trip_id = seeded_mcp_trip["trip_id"]
+    owner = seeded_mcp_trip["owner"]
+    stop_id = f"stop_protected_{uuid.uuid4().hex[:8]}"
+
+    trip = await db_session.get(TripModel, trip_id)
+    data = copy.deepcopy(trip.itinerary_data)
+    day = data["days"][0]
+    day["itinerary"]["path"].append({"stop_id": stop_id, **stop_payload})
+    if day_locked:
+        day["locked_stops"] = [stop_id]
+    trip.itinerary_data = data
+    await db_session.commit()
+    revision_before = trip.revision
+
+    async with with_user_context(user=owner, session=db_session):
+        proposal_res = await remove_stop(trip_id=trip_id, stop_id=stop_id)
+        assert proposal_res.ok is False
+        assert proposal_res.requires_confirmation is True
+        assert proposal_res.proposal is not None
+        assert proposal_res.proposal.tool == "remove_stop"
+        assert proposal_res.proposal.arguments == {
+            "trip_id": trip_id,
+            "stop_id": stop_id,
+        }
+
+        await db_session.refresh(trip)
+        assert trip.revision == revision_before
+        assert any(
+            s["stop_id"] == stop_id
+            for s in trip.itinerary_data["days"][0]["itinerary"]["path"]
+        )
+
+        confirmed_res = await remove_stop(
+            trip_id=trip_id, stop_id=stop_id, confirmed=True
+        )
+        assert confirmed_res.ok is True
+        assert confirmed_res.change_set is not None
+        assert confirmed_res.change_set["revision"] == revision_before + 1
+
+    await db_session.refresh(trip)
+    assert all(
+        s["stop_id"] != stop_id
+        for s in trip.itinerary_data["days"][0]["itinerary"]["path"]
+    )
 
 
 @pytest.mark.asyncio

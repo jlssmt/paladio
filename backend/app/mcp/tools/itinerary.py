@@ -6,11 +6,41 @@ from mcp.server.fastmcp import Context
 from app.core.access import TripAccessLevel
 from app.application.trip_editing.trip_service import TripService
 from app.application.trip_editing.itinerary_editor import ItineraryEditor
+from app.domain.schemas.itinerary_document import DayPlan, Stop
 from app.mcp.context import get_user_context
 from app.mcp.audit import log_agent_action
 from app.mcp.schemas import ToolResult
 from app.mcp.proposals import create_proposal
 from app.api.pois import get_poi_details as api_get_poi_details
+
+_ANCHOR_CATEGORIES = {"hotel", "lodging", "flight", "airport"}
+
+
+def _stop_poi(stop: Stop) -> dict[str, Any]:
+    return stop.poi if isinstance(stop.poi, dict) else {}
+
+
+def _stop_name(stop: Stop) -> str:
+    """Canonical POI name, with legacy flat stop fields as fallback."""
+    return _stop_poi(stop).get("name") or getattr(stop, "name", None) or "Stop"
+
+
+def _stop_category(stop: Stop) -> str:
+    category = _stop_poi(stop).get("category") or getattr(stop, "category", None)
+    return str(category).strip().lower() if category else ""
+
+
+def _is_stop_locked(stop: Stop, day_plan: DayPlan, stop_id: str) -> bool:
+    poi = _stop_poi(stop)
+    return bool(
+        stop.is_locked
+        or stop.is_fixed
+        or getattr(stop, "locked", False)
+        or poi.get("is_locked")
+        or poi.get("is_fixed")
+        or poi.get("locked")
+        or stop_id in (day_plan.locked_stops or [])
+    )
 
 
 async def add_stop(
@@ -128,6 +158,7 @@ async def remove_stop(
     await u_ctx.check_access(trip_id, TripAccessLevel.EDIT)
 
     trip = await TripService.get_trip(trip_id, u_ctx.user, u_ctx.session)
+    checked_revision = trip.revision if trip.revision is not None else 0
     doc = TripService.get_document(trip)
 
     d_idx, _, target_stop = doc.find_stop(stop_id)
@@ -139,15 +170,19 @@ async def remove_stop(
         )
 
     # Check Tier C condition
-    is_anchor = getattr(
-        target_stop, "is_flight_anchor", False
-    ) or target_stop.category in ("hotel", "lodging", "flight", "airport")
-    is_locked = getattr(target_stop, "is_locked", False)
+    poi = _stop_poi(target_stop)
+    is_anchor = bool(
+        getattr(target_stop, "is_flight_anchor", False)
+        or poi.get("is_flight_anchor")
+        or _stop_category(target_stop) in _ANCHOR_CATEGORIES
+    )
+    is_locked = _is_stop_locked(target_stop, doc.days[d_idx], stop_id)
+    stop_name = _stop_name(target_stop)
 
     if (is_anchor or is_locked) and not confirmed:
         reason = "a locked stop" if is_locked else "a flight or lodging anchor"
         summary = (
-            f"Stop '{target_stop.name}' on Day {doc.days[d_idx].day} is {reason}. "
+            f"Stop '{stop_name}' on Day {doc.days[d_idx].day} is {reason}. "
             "Removing it may disrupt dependencies. Please confirm removal."
         )
         proposal = await create_proposal(
@@ -167,10 +202,13 @@ async def remove_stop(
     def _mutation(d):
         return ItineraryEditor.remove_stop(d, stop_id)
 
-    change_set, _ = await TripService.apply_mutation(
+    # Lock the row so expected_revision holds through commit.
+    await u_ctx.session.refresh(trip, with_for_update=True)
+    change_set = await TripService.apply_mutation(
         trip_id=trip_id,
         mutation_fn=_mutation,
-        summary=f"Removed stop '{target_stop.name}'",
+        expected_revision=checked_revision,
+        summary=f"Removed stop '{stop_name}'",
         user=u_ctx.user,
         session=u_ctx.session,
     )
@@ -186,7 +224,7 @@ async def remove_stop(
 
     return ToolResult(
         ok=True,
-        summary=f"Removed stop '{target_stop.name}' from Day {doc.days[d_idx].day}.",
+        summary=f"Removed stop '{stop_name}' from Day {doc.days[d_idx].day}.",
         change_set=change_set.model_dump(),
     )
 
