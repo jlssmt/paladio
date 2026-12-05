@@ -103,6 +103,39 @@ test.describe('PoiDetailView fast planned-stop fallback', () => {
     await expect(component.getByTestId('poi-detail-loading-extras')).toHaveCount(0);
     await expect(component.getByRole('heading', { name: 'Planned Tea House' })).toBeVisible();
     await expect(component.getByTestId('poi-overview-description')).toContainText('Planned fallback description');
+    await expect(component.getByTestId('poi-gps-coords')).toContainText('35.0116');
+    await expect(component.getByTestId('poi-export-menu-btn')).toBeVisible();
+  });
+
+  test('keeps planned details without coordinates when enrichment is not found', async ({ mount, page }) => {
+    await page.route('**/api/pois/OSM-node-missing-coords*', async (route) => {
+      await route.fulfill({ status: 404, json: { detail: 'not found' } });
+    });
+
+    const component = await mount(
+      <PoiDetailView
+        poiId="OSM-node-missing-coords"
+        fallbackPoi={{
+          id: 'OSM-node-missing-coords',
+          name: 'Unlocated Tea House',
+          category: 'cafe',
+          city: 'Kyoto',
+          lat: undefined,
+          lng: undefined,
+          duration_mins: 45,
+          cost_eur: 12,
+          description: 'Planned stop without a map pin',
+        }}
+        city="Kyoto"
+        onClose={() => {}}
+      />
+    );
+
+    await expect(component.getByRole('heading', { name: 'Unlocated Tea House' })).toBeVisible();
+    await expect(component.getByTestId('poi-overview-description')).toContainText('Planned stop without a map pin');
+    await expect(component.getByTestId('poi-detail-loading-extras')).toHaveCount(0);
+    await expect(component.getByTestId('poi-gps-coords')).toHaveCount(0);
+    await expect(component.getByTestId('poi-export-menu-btn')).toHaveCount(0);
   });
 
   test('GTFS fallback shows station info while departure controls wait for the core load', async ({ mount, page }) => {

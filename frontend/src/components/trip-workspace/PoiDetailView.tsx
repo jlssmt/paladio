@@ -256,6 +256,16 @@ export interface InspectPoiFallback extends Partial<PoiDetail> {
   instruction?: string;
 }
 
+function isFiniteCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function hasFiniteCoordinates(value?: { lat?: unknown; lng?: unknown } | null): value is { lat: number; lng: number } {
+  // The detail API uses (0, 0) as a placeholder when no location is known.
+  return Boolean(value && isFiniteCoordinate(value.lat) && isFiniteCoordinate(value.lng) &&
+    (value.lat !== 0 || value.lng !== 0));
+}
+
 interface PoiDetailViewProps {
   poiId: string | null;
   fallbackPoi?: InspectPoiFallback | null;
@@ -421,13 +431,14 @@ export function PoiDetailView({
 
   const [poi, setPoi] = useState<PoiDetail | null>(() => {
     if (fallbackPoi && (fallbackPoi.name || fallbackPoi.id)) {
+      const coordinates = hasFiniteCoordinates(fallbackPoi) ? fallbackPoi : null;
       return {
         id: fallbackPoi.id || poiId || '',
         name: fallbackPoi.name || t('poi_detail.waypoint_fallback'),
         category: fallbackPoi.category || 'attraction',
         city: fallbackPoi.city || city || '',
-        lat: fallbackPoi.lat ?? 0,
-        lng: fallbackPoi.lng ?? 0,
+        lat: coordinates?.lat ?? 0,
+        lng: coordinates?.lng ?? 0,
         duration_mins: fallbackPoi.duration_mins || 60,
         cost_eur: fallbackPoi.cost_eur || 0,
         description: fallbackPoi.description || '',
@@ -446,6 +457,7 @@ export function PoiDetailView({
   const [showHoursGrid, setShowHoursGrid] = useState<boolean>(false);
   const effectivePoiId = poiId || poi?.id || fallbackPoi?.id || '';
   const isSaved = effectivePoiId ? isPoiSaved(effectivePoiId) : false;
+  const hasCoordinates = hasFiniteCoordinates(poi);
 
   const isTransit = useMemo(() => isTransitPoi(poi || fallbackPoi), [poi, fallbackPoi]);
   const isHotel = useMemo(() => isHotelPoi(poi || fallbackPoi), [poi, fallbackPoi]);
@@ -1338,13 +1350,12 @@ export function PoiDetailView({
         : [];
 
       if (fallbackPoi && (fallbackPoi.name || fallbackPoi.id)) {
+        const coordinates = hasFiniteCoordinates(fallbackPoi) ? fallbackPoi : null;
         setPoi({
           id: fallbackPoi.id || poiId || '',
           name: fallbackPoi.name || t('poi_detail.waypoint_fallback'),
           category: fallbackPoi.category || 'attraction',
           city: fallbackPoi.city || city || '',
-          lat: fallbackPoi.lat ?? 0,
-          lng: fallbackPoi.lng ?? 0,
           duration_mins: fallbackPoi.duration_mins || 60,
           cost_eur: fallbackPoi.cost_eur ?? 0,
           description: fallbackPoi.description || '',
@@ -1354,6 +1365,8 @@ export function PoiDetailView({
           hours_known: fallbackPoi.hours_known,
           website: fallbackPoi.website,
           ...fallbackPoi,
+          lat: coordinates?.lat ?? 0,
+          lng: coordinates?.lng ?? 0,
         } as PoiDetail);
       } else {
         setPoi(null);
@@ -1444,11 +1457,12 @@ export function PoiDetailView({
               });
             }
 
+            const coordinates = hasFiniteCoordinates(fallbackPoi) ? fallbackPoi : null;
             const fallbackDetail: StationDetailData = {
               id: effectiveId,
               name: fallbackPoi?.name || stationRawId,
-              lat: fallbackPoi?.lat ?? 0,
-              lon: fallbackPoi?.lng ?? 0,
+              lat: coordinates?.lat ?? 0,
+              lon: coordinates?.lng ?? 0,
               wheelchair_boarding: 0,
               stop_count: 1,
               serving_lines: fallbackServingLines,
@@ -1508,10 +1522,8 @@ export function PoiDetailView({
         if (effectiveName) params.set('name', effectiveName);
         if (effectiveCity) params.set('city', effectiveCity);
         if (fallbackPoi?.category) params.set('category', fallbackPoi.category);
-        if (typeof fallbackPoi?.lat === 'number' && !isNaN(fallbackPoi.lat) && fallbackPoi.lat !== 0) {
+        if (hasFiniteCoordinates(fallbackPoi)) {
           params.set('lat', String(fallbackPoi.lat));
-        }
-        if (typeof fallbackPoi?.lng === 'number' && !isNaN(fallbackPoi.lng) && fallbackPoi.lng !== 0) {
           params.set('lng', String(fallbackPoi.lng));
         }
         if (locale) params.set('lang', locale);
@@ -1527,10 +1539,9 @@ export function PoiDetailView({
         }
         const data: PoiDetail = await res.json();
         if (isMounted) {
-          const validDataLat = typeof data.lat === 'number' && !isNaN(data.lat) && data.lat !== 0;
-          const validDataLng = typeof data.lng === 'number' && !isNaN(data.lng) && data.lng !== 0;
-          const resolvedLat = validDataLat ? data.lat : (fallbackPoi?.lat ?? 0);
-          const resolvedLng = validDataLng ? data.lng : (fallbackPoi?.lng ?? 0);
+          const coordinates = hasFiniteCoordinates(data)
+            ? data
+            : hasFiniteCoordinates(fallbackPoi) ? fallbackPoi : null;
 
           const resolvedPhotos: PoiPhotoItem[] = data.photos && data.photos.length > 0
             ? data.photos
@@ -1542,8 +1553,8 @@ export function PoiDetailView({
 
           const resolvedPoiData: PoiDetail = {
             ...data,
-            lat: resolvedLat,
-            lng: resolvedLng,
+            lat: coordinates?.lat ?? 0,
+            lng: coordinates?.lng ?? 0,
             photos: resolvedPhotos,
             description: data.description || fallbackPoi?.description || '',
             description_lang: data.description ? (data.description_lang ?? null) : (fallbackPoi?.description_lang ?? null),
@@ -1626,7 +1637,7 @@ export function PoiDetailView({
 
 
   const handleFocusClick = useCallback(() => {
-    if (!poi || !onFocusOnMap) return;
+    if (!poi || !onFocusOnMap || !hasFiniteCoordinates(poi)) return;
     onFocusOnMap({
       id: poi.id,
       lat: poi.lat,
@@ -2134,31 +2145,33 @@ export function PoiDetailView({
                         gap: '8px',
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleFocusClick();
-                        }}
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '50%',
-                          background: 'rgba(15, 23, 42, 0.72)',
-                          backdropFilter: 'blur(8px)',
-                          border: '1px solid rgba(255, 255, 255, 0.25)',
-                          color: '#FFFFFF',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
-                          transition: 'transform 0.15s ease',
-                        }}
-                        title={t('workspace.focus_on_map')}
-                        aria-label={t('workspace.focus_on_map')}
-                      >
-                        <CompassIcon size={15} color="#FFFFFF" />
-                      </button>
+                      {hasCoordinates && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleFocusClick();
+                          }}
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '50%',
+                            background: 'rgba(15, 23, 42, 0.72)',
+                            backdropFilter: 'blur(8px)',
+                            border: '1px solid rgba(255, 255, 255, 0.25)',
+                            color: '#FFFFFF',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            transition: 'transform 0.15s ease',
+                          }}
+                          title={t('workspace.focus_on_map')}
+                          aria-label={t('workspace.focus_on_map')}
+                        >
+                          <CompassIcon size={15} color="#FFFFFF" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2280,30 +2293,32 @@ export function PoiDetailView({
                       gap: '8px',
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFocusClick();
-                      }}
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        background: 'var(--color-surface-raised, rgba(15, 23, 42, 0.72))',
-                        border: '1px solid var(--color-border)',
-                        color: 'var(--color-text-primary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        transition: 'transform 0.15s ease',
-                      }}
-                      title={t('workspace.focus_on_map')}
-                      aria-label={t('workspace.focus_on_map')}
-                    >
-                      <CompassIcon size={15} color="currentColor" />
-                    </button>
+                    {hasCoordinates && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFocusClick();
+                        }}
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '50%',
+                          background: 'var(--color-surface-raised, rgba(15, 23, 42, 0.72))',
+                          border: '1px solid var(--color-border)',
+                          color: 'var(--color-text-primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          transition: 'transform 0.15s ease',
+                        }}
+                        title={t('workspace.focus_on_map')}
+                        aria-label={t('workspace.focus_on_map')}
+                      >
+                        <CompassIcon size={15} color="currentColor" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -3977,7 +3992,7 @@ export function PoiDetailView({
               )}
 
               {/* Technical GPS Metadata & Single Export / Open in Maps Button */}
-              {typeof poi.lat === 'number' && typeof poi.lng === 'number' && (poi.lat !== 0 || poi.lng !== 0) && (
+              {hasCoordinates && (
                 <div style={{ paddingTop: '6px' }}>
                   <button
                     type="button"
@@ -4008,7 +4023,7 @@ export function PoiDetailView({
                 </div>
               )}
 
-              {showPlaceExportMenu && typeof document !== 'undefined' && createPortal(
+              {showPlaceExportMenu && hasCoordinates && typeof document !== 'undefined' && createPortal(
                 <div
                   role="dialog"
                   aria-modal="true"
@@ -4153,15 +4168,17 @@ export function PoiDetailView({
                   paddingTop: '6px',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
+                  justifyContent: hasCoordinates ? 'space-between' : 'flex-end',
                   fontSize: '9.5px',
                   fontFamily: 'var(--font-code, monospace)',
                   color: 'var(--color-text-muted)',
                 }}
               >
-                <span>
-                  {t('poi_detail.gps_coords', { lat: poi.lat.toFixed(4), lng: poi.lng.toFixed(4) })}
-                </span>
+                {hasCoordinates && (
+                  <span data-testid="poi-gps-coords">
+                    {t('poi_detail.gps_coords', { lat: poi.lat.toFixed(4), lng: poi.lng.toFixed(4) })}
+                  </span>
+                )}
                 <span>{t('poi_detail.id_label', { id: poi.id ? poi.id.slice(0, 14) + '...' : t('poi_detail.local_id') })}</span>
               </div>
             </div>
