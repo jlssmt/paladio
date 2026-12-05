@@ -11,12 +11,14 @@ import { TransitLeg, TransitStep } from '@/types/domain';
 import { formatPoiTime, formatTransitDuration } from '@/utils/date';
 import { VectorBasemap } from '@/components/VectorBasemap';
 import { InfoIcon, CrosshairIcon, CloseIcon, RadarIcon } from '@/components/icons';
-import { createRouteCardDragImage, startCustomDragPreview, cleanupCustomDragPreview, MainTabType } from './TripUnifiedSidebar';
+import { createRouteCardDragImage, startCustomDragPreview, cleanupCustomDragPreview } from './TripUnifiedSidebar';
+import type { MainTabType } from './TripUnifiedSidebar';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { ActiveTransitLineData } from '@/utils/transitColors';
 import { apiFetch, getApiBaseUrl, sanitizeImageUrl } from '@/utils/api';
 import { useTranslation } from '@/hooks/useTranslation';
 import { translate } from '@/stores/localeStore';
+import { getDayColor } from '@/utils/dayColor';
 
 export interface MapPoi {
   id?: string;
@@ -734,12 +736,6 @@ function getCategorySvg(type: PoiCategoryType): string {
     default:
       return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
   }
-}
-
-const DAY_COLORS = ['#0F4C5C', '#2563EB', '#D97706', '#7C3AED', '#059669', '#DC2626', '#DB2777', '#0891B2'];
-export function getDayColor(dayNum: number): string {
-  if (!dayNum || dayNum < 1) return '#0F4C5C';
-  return DAY_COLORS[(dayNum - 1) % DAY_COLORS.length];
 }
 
 interface TeardropPinConfig {
@@ -2275,7 +2271,7 @@ export default function TripMapView({
   }, [focusedPlace, hotel, airport, activeDay, activeDayData, effectiveDisplayedHoveredDay, days, activeCategory, categoryPois]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div data-testid="trip-map" style={{ position: 'relative', width: '100%', height: '100%' }}>
       {/* Tactical Map Picking Active Banner */}
       {activeMapPickField && (
         <div

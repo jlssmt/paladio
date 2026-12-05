@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
-import { getDayColor } from '@/components/trip-workspace/TripMapView';
+import { getDayColor } from '@/utils/dayColor';
 import type { Map as LeafletMap, Polyline as LeafletPolyline, Marker as LeafletMarker } from 'leaflet';
 
 interface RoutePoi {

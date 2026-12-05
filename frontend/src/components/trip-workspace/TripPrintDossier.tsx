@@ -63,7 +63,7 @@ function calculateDayDate(startDate?: string, dayOffset: number = 0, locale?: st
 
 export function TripPrintDossier({ trip }: TripPrintDossierProps) {
   const { t, locale } = useTranslation();
-  const { getTripExpenses, getTripSettlement } = useTrips();
+  const { getTripExpenses, getTripSettlement } = useTrips({ autoLoad: false });
   const [expenses, setExpenses] = useState<TripExpense[]>([]);
   const [settlement, setSettlement] = useState<TripSettlement | null>(null);
   const [tickets, setTickets] = useState<TripTicket[]>([]);

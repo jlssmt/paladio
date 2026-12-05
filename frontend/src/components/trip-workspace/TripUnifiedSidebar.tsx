@@ -13,7 +13,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { TripTransitTab } from './TripTransitTab';
 import { TripWeatherTab } from './TripWeatherTab';
 import { CollectionsTab } from './CollectionsTab';
-import { AgentTab, WorkspaceContextData } from '@/components/trip-agent';
+import { AgentTab } from '@/components/trip-agent/AgentTab';
+import type { WorkspaceContextData } from '@/components/trip-agent/types/agent';
 import { SaveToCollectionMenu } from './SaveToCollectionMenu';
 import { AddPoiModal } from './AddPoiModal';
 import { Modal } from '@/components/Modal';
@@ -31,7 +32,8 @@ import { useDeviceLocation } from '@/contexts/LocationContext';
 import { GeoPoint, getDeviceNearbyCircleParam } from '@/utils/deviceLocation';
 import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
 import { isPointInPolygon, computeClusterPolygon } from '@/utils/clusterHull';
-import { getDayColor, SpatialCircleFilter } from './TripMapView';
+import { getDayColor } from '@/utils/dayColor';
+import type { SpatialCircleFilter } from './TripMapView';
 import styles from './TripUnifiedSidebar.module.css';
 import {
   startCustomDragPreview,

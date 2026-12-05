@@ -133,11 +133,12 @@ export async function getTripExpenses(tripId: string): Promise<TripExpense[]> {
   }
 }
 
-export function useTrips() {
+export function useTrips({ autoLoad = true }: { autoLoad?: boolean } = {}) {
   const [trips, setTrips] = useState<Trip[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(autoLoad);
 
   useEffect(() => {
+    if (!autoLoad) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -162,7 +163,7 @@ export function useTrips() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [autoLoad]);
 
   const fetchTrips = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -187,6 +188,7 @@ export function useTrips() {
   }, []);
 
   useEffect(() => {
+    if (!autoLoad) return;
     const handleTripCreated = () => {
       void fetchTrips();
     };
@@ -194,7 +196,7 @@ export function useTrips() {
     return () => {
       window.removeEventListener('paladio:trip_created', handleTripCreated);
     };
-  }, [fetchTrips]);
+  }, [autoLoad, fetchTrips]);
 
   const getTrip = useCallback(async (id: string, signal?: AbortSignal): Promise<Trip | null> => {
     try {

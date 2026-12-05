@@ -57,7 +57,7 @@ export function TripPhotosView({
   readOnly = false,
 }: TripPhotosViewProps) {
   const { t, locale } = useTranslation();
-  const { uploadTripPhotos, deleteTripPhoto } = useTrips();
+  const { uploadTripPhotos, deleteTripPhoto } = useTrips({ autoLoad: false });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);

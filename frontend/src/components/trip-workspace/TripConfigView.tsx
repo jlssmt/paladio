@@ -59,7 +59,7 @@ export function TripConfigView({ trip, onTripUpdated }: TripConfigViewProps) {
     getTripRevisions,
     revertTripRevision,
     restoreTripVersion,
-  } = useTrips();
+  } = useTrips({ autoLoad: false });
   const { user: currentUser } = useAuth();
 
   // Extract initial values from trip and itinerary_data

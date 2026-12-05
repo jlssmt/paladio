@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { translate } from '@/stores/localeStore';
@@ -19,18 +20,46 @@ import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { TripWorkspaceHeader, WorkspaceTab } from './TripWorkspaceHeader';
 import { TripUnifiedSidebar, MainTabType } from './TripUnifiedSidebar';
 import { TripSpeedDial } from './TripSpeedDial';
-import { PoiDetailView } from './PoiDetailView';
 import { PlaceItem, PoiApiItem } from '@/types/workspace';
 import TripMapLoader from './TripMapLoader';
-import { MapDayGroup, MapPoi, CategoryPoiItem, SpatialCircleFilter } from './TripMapView';
+import type { MapDayGroup, MapPoi, CategoryPoiItem, SpatialCircleFilter } from './TripMapView';
 import { ActiveTransitLineData } from '@/utils/transitColors';
-import { TripCostsView } from './TripCostsView';
-import { TripConfigView } from './TripConfigView';
-import { TripPhotosView } from './TripPhotosView';
-import { TripWalletView } from './wallet/TripWalletView';
-import { WorkspaceContextData } from '@/components/trip-agent';
-import { TripPrintDossier } from './TripPrintDossier';
+import type { WorkspaceContextData } from '@/components/trip-agent/types/agent';
+import { PaladioLoader } from '@/components/common/PaladioLoader';
 import styles from './TripWorkspace.module.css';
+
+const isMapSidebarTab = (tab: MainTabType) => tab === 'route' || tab === 'search' || tab === 'transit';
+
+function LazyWorkspaceFallback() {
+  const { t } = useTranslation();
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: '220px' }}>
+      <PaladioLoader variant="card" showLogo={false} message={t('common.loading')} />
+    </div>
+  );
+}
+
+const PoiDetailView = dynamic(() => import('./PoiDetailView').then((mod) => mod.PoiDetailView), {
+  ssr: false,
+  loading: () => <LazyWorkspaceFallback />,
+});
+const TripCostsView = dynamic(() => import('./TripCostsView').then((mod) => mod.TripCostsView), {
+  ssr: false,
+  loading: () => <LazyWorkspaceFallback />,
+});
+const TripConfigView = dynamic(() => import('./TripConfigView').then((mod) => mod.TripConfigView), {
+  ssr: false,
+  loading: () => <LazyWorkspaceFallback />,
+});
+const TripPhotosView = dynamic(() => import('./TripPhotosView').then((mod) => mod.TripPhotosView), {
+  ssr: false,
+  loading: () => <LazyWorkspaceFallback />,
+});
+const TripWalletView = dynamic(() => import('./wallet/TripWalletView').then((mod) => mod.TripWalletView), {
+  ssr: false,
+  loading: () => <LazyWorkspaceFallback />,
+});
+const TripPrintDossier = dynamic(() => import('./TripPrintDossier').then((mod) => mod.TripPrintDossier), { ssr: false });
 
 interface TripWorkspaceProps {
   trip: Trip;
@@ -40,7 +69,7 @@ interface TripWorkspaceProps {
 export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   const { t } = useTranslation();
   const { enabled: deviceLocationEnabled, position: devicePosition } = useDeviceLocation();
-  const { updateTrip, reoptimizeTrip } = useTrips();
+  const { updateTrip, reoptimizeTrip } = useTrips({ autoLoad: false });
   const searchParams = useSearchParams();
   // The existing `tab` parameter deep-links into the Plan sidebar.
   const requestedTab = searchParams?.get('workspaceTab');
@@ -70,6 +99,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
     if (tab === 'agent') return 'agent';
     return 'route';
   });
+  const [hasMapBeenActive, setHasMapBeenActive] = useState(activeTab === 'plan' && isMapSidebarTab(sidebarTab));
   const [inspectedPoiId, setInspectedPoiId] = useState<string | null>(null);
   const [inspectedPoiFallback, setInspectedPoiFallback] = useState<Partial<PoiDetail> | null>(null);
   const [renderedPoi, setRenderedPoi] = useState<{ id: string; fallback: Partial<PoiDetail> | null } | null>(null);
@@ -155,6 +185,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   }, []);
 
   const handleSidebarTabChange = useCallback((tab: MainTabType) => {
+    if (isMapSidebarTab(tab)) setHasMapBeenActive(true);
     setSidebarTab(tab);
     if (tab !== 'transit') {
       setActiveTransitLine(null);
@@ -200,6 +231,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
   }, [isSidebarOpen, isMobile]);
 
   const handleTabChange = useCallback((tab: WorkspaceTab) => {
+    if (tab === 'plan') setHasMapBeenActive(true);
     React.startTransition(() => {
       const url = new URL(window.location.href);
       const nextTab = tab === 'plan' ? null : tab;
@@ -629,6 +661,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
 
   const handlePlaceClick = useCallback((place: PlaceItem) => {
     shouldFocusInspectedPoiRef.current = true;
+    setHasMapBeenActive(true);
     setFocusedPlace({
       ...place,
       timestamp: Date.now(),
@@ -695,6 +728,7 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
         return;
       }
 
+      setHasMapBeenActive(true);
       const lat = fallbackData?.lat ?? (fallbackData as unknown as { location?: { latitude?: number } })?.location?.latitude;
       const lng = fallbackData?.lng ?? (fallbackData as unknown as { location?: { longitude?: number } })?.location?.longitude;
       if (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng)) {
@@ -1067,44 +1101,46 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
           }}
         >
           {/* Background Interactive Map */}
-          <TripMapLoader
-            days={mapDays}
-            hotel={hotel}
-            airport={effectiveAirport}
-            activeDay={selectedDay}
-            onDayChange={handleSelectDay}
-            focusedPlace={focusedPlace}
-            onClearFocus={handleClearFocus}
-            categoryFilter={sidebarTab === 'route' && !isDraggingPoi && !spatialCircle ? null : categoryFilter}
-            onCategoryFilterChange={handleCategoryFilterChange}
-            transitMode={transitMode}
-            categoryPois={sidebarTab === 'route' && !isDraggingPoi && !spatialCircle ? [] : categoryPois}
-            isSidebarOpen={isSidebarOpen}
-            sidebarTab={sidebarTab}
-            destinationCity={trip.destination}
-            activeTransitLine={activeTransitLine}
-            onClearTransitLine={() => setActiveTransitLine(null)}
-            activeMapPickField={activeMapPickField}
-            onCancelMapPick={() => setActiveMapPickField(null)}
-            spatialCircle={spatialCircle}
-            onSpatialCircleChange={handleSetSpatialCircle}
-            isDroppingWaypoint={isDroppingWaypoint}
-            onCancelDropWaypoint={() => setIsDroppingWaypoint(false)}
-            onClearSpatialCircle={handleClearSpatialCircle}
-            onInspectPoi={handleInspectPoi}
-            onSelectCategoryPoi={(poi) =>
-              handlePlaceClick({
-                id: poi.id,
-                name: poi.name,
-                lat: poi.lat,
-                lng: poi.lng,
-                category: poi.category,
-                durationMins: poi.durationMins,
-                costEur: poi.costEur,
-                description: poi.description,
-              })
-            }
-          />
+          {hasMapBeenActive && (
+            <TripMapLoader
+              days={mapDays}
+              hotel={hotel}
+              airport={effectiveAirport}
+              activeDay={selectedDay}
+              onDayChange={handleSelectDay}
+              focusedPlace={focusedPlace}
+              onClearFocus={handleClearFocus}
+              categoryFilter={sidebarTab === 'route' && !isDraggingPoi && !spatialCircle ? null : categoryFilter}
+              onCategoryFilterChange={handleCategoryFilterChange}
+              transitMode={transitMode}
+              categoryPois={sidebarTab === 'route' && !isDraggingPoi && !spatialCircle ? [] : categoryPois}
+              isSidebarOpen={isSidebarOpen}
+              sidebarTab={sidebarTab}
+              destinationCity={trip.destination}
+              activeTransitLine={activeTransitLine}
+              onClearTransitLine={() => setActiveTransitLine(null)}
+              activeMapPickField={activeMapPickField}
+              onCancelMapPick={() => setActiveMapPickField(null)}
+              spatialCircle={spatialCircle}
+              onSpatialCircleChange={handleSetSpatialCircle}
+              isDroppingWaypoint={isDroppingWaypoint}
+              onCancelDropWaypoint={() => setIsDroppingWaypoint(false)}
+              onClearSpatialCircle={handleClearSpatialCircle}
+              onInspectPoi={handleInspectPoi}
+              onSelectCategoryPoi={(poi) =>
+                handlePlaceClick({
+                  id: poi.id,
+                  name: poi.name,
+                  lat: poi.lat,
+                  lng: poi.lng,
+                  category: poi.category,
+                  durationMins: poi.durationMins,
+                  costEur: poi.costEur,
+                  description: poi.description,
+                })
+              }
+            />
+          )}
 
           {/* Unified Floating Tactical Command Panel */}
           <TripUnifiedSidebar
