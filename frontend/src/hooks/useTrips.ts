@@ -103,6 +103,21 @@ export interface TripRevisionListResponse {
   items: TripRevisionItem[];
 }
 
+export interface TripItineraryPoi {
+  id?: string | null;
+  name: string;
+  category?: string | null;
+  city?: string | null;
+  country?: string | null;
+  description?: string | null;
+  photo_url?: string | null;
+  formatted_address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  duration_mins?: number | null;
+  cost_eur?: number | null;
+}
+
 export interface Trip {
   id?: string;
   destination: string;
@@ -118,6 +133,16 @@ export interface Trip {
   corridor?: string | null;
   status?: string;
   revision?: number;
+  // Lightweight dashboard projection fields. Full trips keep them undefined.
+  title?: string | null;
+  waypoints_count?: number;
+  total_trip_cost?: number | null;
+  budget_amount?: number | null;
+  budget_currency?: string | null;
+  pace?: string | null;
+  cover_photo?: string | null;
+  return_time?: string | null;
+  itinerary_pois?: TripItineraryPoi[] | null;
 }
 
 export async function getTripExpenses(tripId: string): Promise<TripExpense[]> {
@@ -133,20 +158,29 @@ export async function getTripExpenses(tripId: string): Promise<TripExpense[]> {
   }
 }
 
-export function useTrips({ autoLoad = true }: { autoLoad?: boolean } = {}) {
+export interface UseTripsOptions {
+  autoLoad?: boolean;
+  /** Load the dashboard projection instead of full itinerary documents. */
+  summary?: boolean;
+}
+
+export function useTrips({ autoLoad = true, summary = false }: UseTripsOptions = {}) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loading, setLoading] = useState(autoLoad);
+  const listEndpoint = summary ? '/trips/dashboard/summaries' : '/trips/';
 
   useEffect(() => {
     if (!autoLoad) return;
     const controller = new AbortController();
     async function load() {
       try {
-        const data = await apiFetch<Trip[]>('/trips/', { signal: controller.signal });
+        const data = await apiFetch<Trip[]>(listEndpoint, { signal: controller.signal });
         setTrips(data);
-        data.forEach((t) => {
-          void saveOfflineTrip(t);
-        });
+        if (!summary) {
+          data.forEach((t) => {
+            void saveOfflineTrip(t);
+          });
+        }
         setLoading(false);
       } catch (e: unknown) {
         if (controller.signal.aborted) return;
@@ -163,15 +197,17 @@ export function useTrips({ autoLoad = true }: { autoLoad?: boolean } = {}) {
     return () => {
       controller.abort();
     };
-  }, [autoLoad]);
+  }, [autoLoad, listEndpoint, summary]);
 
   const fetchTrips = useCallback(async (signal?: AbortSignal) => {
     try {
-      const data = await apiFetch<Trip[]>('/trips/', { signal });
+      const data = await apiFetch<Trip[]>(listEndpoint, { signal });
       setTrips(data);
-      data.forEach((t) => {
-        void saveOfflineTrip(t);
-      });
+      if (!summary) {
+        data.forEach((t) => {
+          void saveOfflineTrip(t);
+        });
+      }
     } catch (e: unknown) {
       if (signal?.aborted) return;
       const cached = await listOfflineTrips();
@@ -185,7 +221,7 @@ export function useTrips({ autoLoad = true }: { autoLoad?: boolean } = {}) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [listEndpoint, summary]);
 
   useEffect(() => {
     if (!autoLoad) return;

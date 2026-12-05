@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/experimental-ct-react';
 import { Calendar } from '../../src/components/Calendar';
 import { Trip } from '../../src/hooks/useTrips';
+import {
+  isDashboardSummaryTrip,
+  mergeFullTripDetails,
+} from '../../src/utils/exportTrip';
 
 test.describe('Calendar Component', () => {
   const currentYear = new Date().getFullYear();
@@ -30,6 +34,87 @@ test.describe('Calendar Component', () => {
       itinerary_data: { days: [{}] },
     },
   ];
+
+  test('merges fetched details only for dashboard summary trips in the selected set', async () => {
+    const summaryTrip: Trip = {
+      id: 'trip-summary',
+      destination: 'Lisbon',
+      start_date: '2027-04-01',
+      end_date: '2027-04-05',
+      itinerary_data: undefined,
+      waypoints_count: 4,
+    };
+    const selectedFullTrip: Trip = {
+      id: 'trip-full',
+      destination: 'Porto',
+      start_date: '2027-05-01',
+      end_date: '2027-05-05',
+      itinerary_data: {},
+    };
+    const fetchedSummaryTrip: Trip = {
+      ...summaryTrip,
+      itinerary_data: { days: [{ day: 1 }] },
+    };
+    const unselectedTrip: Trip = {
+      id: 'trip-extra',
+      destination: 'Madrid',
+      start_date: '2027-06-01',
+      end_date: '2027-06-05',
+      itinerary_data: { days: [] },
+    };
+
+    const merged = mergeFullTripDetails(
+      [summaryTrip, selectedFullTrip],
+      [fetchedSummaryTrip, unselectedTrip]
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toBe(fetchedSummaryTrip);
+    expect(merged[1]).toBe(selectedFullTrip);
+    expect(isDashboardSummaryTrip(summaryTrip)).toBe(true);
+    expect(isDashboardSummaryTrip(selectedFullTrip)).toBe(false);
+  });
+
+  test('disables calendar export while full-trip details are being fetched', async ({ mount, page }) => {
+    const summaryTrip: Trip = {
+      id: 'trip-summary',
+      destination: 'Lisbon',
+      start_date: '2027-04-01',
+      end_date: '2027-04-05',
+      itinerary_data: undefined,
+      waypoints_count: 4,
+    };
+    let requestCount = 0;
+    let releaseRequest: () => void = () => {};
+    const requestGate = new Promise<void>((resolve) => {
+      releaseRequest = resolve;
+    });
+
+    await page.route('**/trips/', async (route) => {
+      requestCount += 1;
+      await requestGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { ...summaryTrip, itinerary_data: { days: [{ day: 1 }] } },
+        ]),
+      });
+    });
+
+    const component = await mount(<Calendar trips={[summaryTrip]} />);
+    const exportButton = component.getByRole('button', {
+      name: 'Export whole calendar to .ics',
+    });
+
+    await exportButton.click();
+    await expect(exportButton).toBeDisabled();
+    await page.waitForTimeout(50);
+    expect(requestCount).toBe(1);
+
+    releaseRequest();
+    await expect(exportButton).toBeEnabled();
+  });
 
   test('renders 12-month annual dispatch grid by default', async ({ mount }) => {
     const component = await mount(<Calendar trips={mockTrips} />);

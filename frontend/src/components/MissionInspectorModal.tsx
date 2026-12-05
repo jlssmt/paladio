@@ -29,7 +29,7 @@ export function MissionInspectorModal({ isOpen, trip, status, onClose }: Mission
   if (!shouldRender || !activeTrip) return null;
 
   const durationDays = calculateTripDurationDays(activeTrip.start_date, activeTrip.end_date);
-  const waypoints = countWaypoints(activeTrip.itinerary_data);
+  const waypoints = activeTrip.waypoints_count ?? countWaypoints(activeTrip.itinerary_data);
   const dateLocale = locale === 'en' ? undefined : locale;
 
   const statusConfig = {

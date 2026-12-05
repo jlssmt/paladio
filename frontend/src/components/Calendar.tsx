@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useAnimatedMount, useEscapeAndFocusReturn } from '@/hooks/useAnimatedMount';
@@ -20,7 +20,11 @@ import {
 } from '@/utils/calendarUtils';
 import { MissionInspectorModal } from './MissionInspectorModal';
 import { PlaneIcon, UmbrellaIcon, CloseIcon, ChevronRightIcon, RefreshIcon } from '@/components/icons';
-import { downloadWholeCalendarIcs } from '@/utils/exportTrip';
+import {
+  downloadWholeCalendarIcs,
+  isDashboardSummaryTrip,
+  mergeFullTripDetails,
+} from '@/utils/exportTrip';
 import { notify } from '@/utils/notify';
 import styles from './Calendar.module.css';
 
@@ -62,6 +66,8 @@ export function Calendar({ trips, onSelectDate, onSelectPackage, currency }: Cal
   const [viewMode, setViewMode] = useState<'ANNUAL' | 'MONTH'>('ANNUAL');
   const [interactionMode, setInteractionMode] = useState<'PLAN' | 'HOLIDAY'>('PLAN');
   const [selectedTripData, setSelectedTripData] = useState<{ trip: Trip; status: TripStatus } | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const exportInFlightRef = useRef(false);
   
   // Anchored popover for planning a trip on an empty day
   const [activePopover, setActivePopover] = useState<{
@@ -407,6 +413,44 @@ export function Calendar({ trips, onSelectDate, onSelectPackage, currency }: Cal
     setActivePopover(null);
   };
 
+  const handleExportCalendar = async () => {
+    if (exportInFlightRef.current) return;
+    let exportTrips = trips;
+    // Only summary-backed dashboards need full days; a full trip with an empty
+    // itinerary should not trigger a full-list fetch.
+    const hasDashboardSummaries = trips.some(isDashboardSummaryTrip);
+    if (hasDashboardSummaries) {
+      exportInFlightRef.current = true;
+      setIsExporting(true);
+      try {
+        const fullTrips = await apiFetch<Trip[]>('/trips/');
+        exportTrips = mergeFullTripDetails(trips, fullTrips);
+      } catch {
+        // Export the summary spans rather than failing the action.
+      } finally {
+        exportInFlightRef.current = false;
+        setIsExporting(false);
+      }
+    }
+    const count = downloadWholeCalendarIcs({
+      trips: exportTrips,
+      holidays,
+      publicHolidays,
+      monitoredDeals,
+      calendarName: t('calendar.export_calendar_name'),
+    });
+    if (count === 0) {
+      notify.info(t('calendar.empty_title'), t('calendar.empty_export_msg'));
+    } else {
+      notify.success(
+        t('calendar.exported_title'),
+        count === 1
+          ? t('calendar.exported_singular')
+          : t('calendar.exported_plural', { count })
+      );
+    }
+  };
+
   return (
     <div className={`${styles.wrapper} ${interactionMode === 'HOLIDAY' ? styles.holidayPaintingActive : ''}`}>
       {/* Main Calendar Card */}
@@ -458,25 +502,9 @@ export function Calendar({ trips, onSelectDate, onSelectPackage, currency }: Cal
           <div className={styles.controlsCluster}>
             <button
               type="button"
-              onClick={() => {
-                const count = downloadWholeCalendarIcs({
-                  trips,
-                  holidays,
-                  publicHolidays,
-                  monitoredDeals,
-                  calendarName: t('calendar.export_calendar_name'),
-                });
-                if (count === 0) {
-                  notify.info(t('calendar.empty_title'), t('calendar.empty_export_msg'));
-                } else {
-                  notify.success(
-                    t('calendar.exported_title'),
-                    count === 1
-                      ? t('calendar.exported_singular')
-                      : t('calendar.exported_plural', { count })
-                  );
-                }
-              }}
+              onClick={() => void handleExportCalendar()}
+              disabled={isExporting}
+              aria-busy={isExporting}
               className={styles.exportIcsBtn}
               title={t('calendar.export_ics_title')}
               aria-label={t('calendar.export_ics_aria')}

@@ -10,7 +10,7 @@ import type { TripCollection, CollectionPoiSummary } from '@/hooks/useTripCollec
 import { PoiCategoryIcon } from '@/components/PoiCategoryBadge';
 import { CloseIcon, SearchIcon, PlusIcon, CheckIcon } from '@/components/icons';
 import { extractTripTitle } from '@/utils/tripParser';
-import { resolveApiMediaUrl } from '@/utils/api';
+import { apiFetch, resolveApiMediaUrl } from '@/utils/api';
 
 interface TripPoiCandidate {
   poiId: string;
@@ -32,6 +32,11 @@ interface AddPoiFromTripsModalProps {
   ) => Promise<void>;
 }
 
+function hasFullItinerary(trip: Trip): boolean {
+  const days = (trip.itinerary_data as { days?: unknown } | null | undefined)?.days;
+  return Array.isArray(days) || Array.isArray(trip.itinerary_pois);
+}
+
 export function AddPoiFromTripsModal({
   isOpen,
   onClose,
@@ -49,6 +54,30 @@ export function AddPoiFromTripsModal({
   }
   const activeCollection = collection ?? cachedCollection;
   const { shouldRender, dataState } = useAnimatedMount(isOpen && Boolean(activeCollection), 150);
+  const [detailedTrips, setDetailedTrips] = useState<Trip[] | null>(null);
+  const [detailsUnavailable, setDetailsUnavailable] = useState(false);
+
+  // Dashboard summaries omit scheduled POIs. Load them only when this modal is used.
+  useEffect(() => {
+    if (!isOpen || detailedTrips || trips.every(hasFullItinerary)) return;
+    let isMounted = true;
+    apiFetch<Trip[]>('/trips/dashboard/summaries?include_itinerary_pois=true')
+      .then((data) => {
+        if (isMounted) setDetailedTrips(data);
+      })
+      .catch(() => {
+        if (isMounted) setDetailsUnavailable(true);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, trips, detailedTrips]);
+
+  const isLoadingDetails =
+    isOpen &&
+    !detailedTrips &&
+    !detailsUnavailable &&
+    !trips.every(hasFullItinerary);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -59,26 +88,96 @@ export function AddPoiFromTripsModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const sourceTrips = detailedTrips ?? trips;
+
   const tripOptions = useMemo(() => {
-    return trips
+    return sourceTrips
       .filter((trip): trip is Trip & { id: string } => Boolean(trip.id))
       .map((trip) => ({
         id: trip.id,
         label: extractTripTitle(trip) || trip.destination || t('dashboard.trip_fallback'),
         destination: trip.destination || '',
       }));
-  }, [trips, t]);
+  }, [sourceTrips, t]);
 
   const candidates = useMemo(() => {
     const list: TripPoiCandidate[] = [];
     const seenPerTrip = new Set<string>();
 
-    for (const trip of trips) {
+    const addCandidate = (
+      tripId: string,
+      tripLabel: string,
+      tripDestination: string,
+      p: {
+        id?: string | null;
+        name?: string | null;
+        category?: string | null;
+        cost_eur?: number | null;
+        costEur?: number | null;
+        duration_mins?: number | null;
+        durationMins?: number | null;
+        photo_url?: string | null;
+        thumbnail_url?: string | null;
+        lat?: number | null;
+        lng?: number | null;
+        location?: {
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+          country?: string;
+        } | null;
+        city?: string | null;
+        country?: string | null;
+        description?: string | null;
+        address?: string | null;
+        formatted_address?: string | null;
+      }
+    ) => {
+      if (!p?.id || !p?.name) return;
+      const dedupKey = `${tripId}:${p.id}`;
+      if (seenPerTrip.has(dedupKey)) return;
+      seenPerTrip.add(dedupKey);
+
+      const rawPhoto = p.photo_url || p.thumbnail_url || null;
+      const resolvedPhoto = rawPhoto ? resolveApiMediaUrl(rawPhoto) : null;
+
+      list.push({
+        poiId: p.id,
+        tripId,
+        tripLabel,
+        tripDestination,
+        summary: {
+          id: p.id,
+          name: p.name,
+          category: p.category || 'attraction',
+          cost_eur: p.cost_eur ?? p.costEur ?? 0,
+          duration_mins: p.duration_mins ?? p.durationMins ?? 60,
+          lat: p.lat ?? p.location?.latitude ?? null,
+          lng: p.lng ?? p.location?.longitude ?? null,
+          photo_url: resolvedPhoto,
+          thumbnail_url: resolvedPhoto,
+          formatted_address: p.formatted_address || p.address || null,
+          description: p.description || null,
+          city: p.city || p.location?.city || tripDestination || null,
+          country: p.country || p.location?.country || null,
+        },
+      });
+    };
+
+    for (const trip of sourceTrips) {
       if (!trip.id) continue;
       if (selectedTripId !== 'all' && trip.id !== selectedTripId) continue;
 
       const tripLabel = extractTripTitle(trip) || trip.destination || t('dashboard.trip_fallback');
       const tripDestination = trip.destination || '';
+
+      if (Array.isArray(trip.itinerary_pois)) {
+        for (const poi of trip.itinerary_pois) {
+          addCandidate(trip.id, tripLabel, tripDestination, poi);
+        }
+        continue;
+      }
+
       const itin = trip.itinerary_data as {
         days?: Array<{
           itinerary?: {
@@ -112,44 +211,14 @@ export function AddPoiFromTripsModal({
       for (const day of itin.days) {
         const stops = day?.itinerary?.path;
         if (!Array.isArray(stops)) continue;
-
         for (const stop of stops) {
-          const p = stop?.poi;
-          if (!p?.id || !p?.name) continue;
-          const dedupKey = `${trip.id}:${p.id}`;
-          if (seenPerTrip.has(dedupKey)) continue;
-          seenPerTrip.add(dedupKey);
-
-          const rawPhoto = p.photo_url || p.thumbnail_url || null;
-          const resolvedPhoto = rawPhoto ? resolveApiMediaUrl(rawPhoto) : null;
-
-          list.push({
-            poiId: p.id,
-            tripId: trip.id,
-            tripLabel,
-            tripDestination,
-            summary: {
-              id: p.id,
-              name: p.name,
-              category: p.category || 'attraction',
-              cost_eur: p.cost_eur ?? p.costEur ?? 0,
-              duration_mins: p.duration_mins ?? p.durationMins ?? 60,
-              lat: p.lat ?? p.location?.latitude ?? null,
-              lng: p.lng ?? p.location?.longitude ?? null,
-              photo_url: resolvedPhoto,
-              thumbnail_url: resolvedPhoto,
-              formatted_address: p.formatted_address || p.address || null,
-              description: p.description || null,
-              city: p.city || p.location?.city || tripDestination || null,
-              country: p.country || p.location?.country || null,
-            },
-          });
+          addCandidate(trip.id, tripLabel, tripDestination, stop?.poi || {});
         }
       }
     }
 
     return list;
-  }, [trips, selectedTripId, t]);
+  }, [sourceTrips, selectedTripId, t]);
 
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -404,7 +473,9 @@ export function AddPoiFromTripsModal({
                 fontSize: '13px',
               }}
             >
-              {trips.length === 0
+              {isLoadingDetails
+                ? t('common.loading')
+                : sourceTrips.length === 0
                 ? t('dashboard.no_trips_add_manually')
                 : t('dashboard.no_matching_places_in_trips')}
             </div>

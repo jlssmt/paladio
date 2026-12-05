@@ -19,6 +19,7 @@ export interface ActiveTripTicketProps {
   empty?: boolean;
   photoUrl?: string;
   itineraryData?: unknown;
+  totalCost?: number | null;
   participantsCount?: number;
   timezone?: string;
 }
@@ -32,12 +33,16 @@ export function ActiveTripTicket({
   empty = false,
   photoUrl,
   itineraryData,
+  totalCost,
   participantsCount = 1,
   timezone,
 }: ActiveTripTicketProps) {
   const { t, formatDate, formatCurrency } = useTranslation();
-  // Dynamic telemetry parsed from itinerary data (called unconditionally at top level)
-  const estimatedCost = useMemo(() => extractTotalCost(itineraryData), [itineraryData]);
+  // Prefer the dashboard summary cost; full/offline trips still parse the itinerary.
+  const estimatedCost = useMemo(
+    () => totalCost ?? extractTotalCost(itineraryData),
+    [totalCost, itineraryData]
+  );
 
   if (empty || !destination || !startDate || !endDate) {
     return (

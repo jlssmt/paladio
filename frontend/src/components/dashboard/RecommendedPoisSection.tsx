@@ -6,7 +6,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { Trip } from '@/hooks/useTrips';
 import { usePoiPhotos } from '@/hooks/usePoiPhotos';
 import { RecommendedPoiCard } from './RecommendedPoiCard';
-import { getApiBaseUrl } from '@/utils/api';
+import { apiFetch, getApiBaseUrl } from '@/utils/api';
 import { PaladioLoader } from '@/components/common/PaladioLoader';
 import styles from './RecommendedPoisSection.module.css';
 
@@ -19,9 +19,30 @@ interface ExtractedPoi {
   lng?: number;
   description?: string | null;
   photo_url?: string;
+  taste_match?: number;
+  similarity?: number;
   tasteMatchPct: number;
   tripId?: string;
   tripDestination: string;
+}
+
+interface DashboardRecommendationPoi {
+  id?: string;
+  name: string;
+  city?: string;
+  category?: string;
+  description?: string;
+  photo_url?: string;
+  lat?: number;
+  lng?: number;
+  taste_match?: number;
+  trip_id?: string;
+  trip_destination?: string;
+}
+
+interface DashboardRecommendationsResponse {
+  visited_keys: string[];
+  recommendations: DashboardRecommendationPoi[];
 }
 
 interface RecommendedPoisSectionProps {
@@ -72,6 +93,76 @@ export function RecommendedPoisSection({ trips, upcomingTrips, loading }: Recomm
   });
   const [dynamicCityPois, setDynamicCityPois] = useState<ExtractedPoi[]>([]);
   const [fetchedCityKey, setFetchedCityKey] = useState<string | null>(null);
+  const recommendationScopeKey = useMemo(
+    () =>
+      trips
+        .map((trip) => `${trip.id ?? ''}:${trip.status ?? ''}:${trip.revision ?? 0}`)
+        .join('|'),
+    [trips]
+  );
+  const [recommendationState, setRecommendationState] = useState<{
+    key: string;
+    pois: ExtractedPoi[];
+    visitedKeys: string[];
+    loaded: boolean;
+  }>({ key: '', pois: [], visitedKeys: [], loaded: false });
+  const recommendationsCurrent = recommendationState.key === recommendationScopeKey;
+  const itineraryRecommendations = useMemo(
+    () => (recommendationsCurrent ? recommendationState.pois : []),
+    [recommendationsCurrent, recommendationState.pois]
+  );
+  const visitedKeysFromApi = useMemo(
+    () => (recommendationsCurrent ? recommendationState.visitedKeys : []),
+    [recommendationsCurrent, recommendationState.visitedKeys]
+  );
+  const recommendationsLoaded = recommendationsCurrent
+    ? recommendationState.loaded
+    : false;
+
+  // Secondary dashboard content: refetch when the actual trip set changes,
+  // without letting stale results from a previous trip set leak through.
+  useEffect(() => {
+    let isMounted = true;
+    apiFetch<DashboardRecommendationsResponse>('/trips/dashboard/recommendations')
+      .then((data) => {
+        if (!isMounted) return;
+        setRecommendationState({
+          key: recommendationScopeKey,
+          visitedKeys: Array.isArray(data.visited_keys) ? data.visited_keys : [],
+          pois: (Array.isArray(data.recommendations) ? data.recommendations : []).map((poi) => ({
+            id: poi.id,
+            name: poi.name,
+            city: poi.city || poi.trip_destination || '',
+            category: poi.category,
+            lat: poi.lat,
+            lng: poi.lng,
+            description: poi.description,
+            photo_url: poi.photo_url,
+            taste_match: poi.taste_match,
+            tasteMatchPct: calculateTasteMatch(
+              poi as unknown as Record<string, unknown>,
+              poi.trip_id || 'paladio'
+            ),
+            tripId: poi.trip_id,
+            tripDestination: poi.trip_destination || poi.city || '',
+          })),
+          loaded: true,
+        });
+      })
+      .catch(() => {
+        if (isMounted) {
+          setRecommendationState({
+            key: recommendationScopeKey,
+            pois: [],
+            visitedKeys: [],
+            loaded: true,
+          });
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [recommendationScopeKey]);
 
   const handleDismissPoi = useCallback((idOrName: string, poiName?: string) => {
     setDismissedPoiKeys((prev) => {
@@ -103,7 +194,7 @@ export function RecommendedPoisSection({ trips, upcomingTrips, loading }: Recomm
 
   // Collect all POI IDs and names that are ALREADY in any itinerary or visited
   const visitedOrInItineraryKeys = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(visitedKeysFromApi.map((key) => key.toLowerCase()));
     for (const trip of trips) {
       const itin = trip.itinerary_data as {
         days?: Array<{
@@ -130,7 +221,7 @@ export function RecommendedPoisSection({ trips, upcomingTrips, loading }: Recomm
       }
     }
     return set;
-  }, [trips]);
+  }, [trips, visitedKeysFromApi]);
 
   const targetTrip = upcomingTrips[0] || trips[0];
   const targetCity = targetTrip?.destination;
@@ -313,14 +404,28 @@ export function RecommendedPoisSection({ trips, upcomingTrips, loading }: Recomm
       }
     }
 
-    // 2. Check dynamic city recommendations from /pois/search
+    // 2. Check compact itinerary recommendations loaded separately from the trip list.
+    for (const rec of itineraryRecommendations) {
+      checkAndAdd(rec, rec.tripId, rec.tripDestination);
+    }
+
+    // 3. Check dynamic city recommendations from /pois/search
     for (const dyn of dynamicCityPois) {
       checkAndAdd(dyn, targetTripId, targetCity);
     }
 
     // Sort descending by taste match score across all unvisited, non-itinerary candidate waypoints
     return candidates.sort((a, b) => b.tasteMatchPct - a.tasteMatchPct);
-  }, [trips, upcomingTrips, visitedOrInItineraryKeys, dynamicCityPois, targetCity, targetTripId, t]);
+  }, [
+    trips,
+    upcomingTrips,
+    visitedOrInItineraryKeys,
+    dynamicCityPois,
+    itineraryRecommendations,
+    targetCity,
+    targetTripId,
+    t,
+  ]);
 
   // Hook for batch photo retrieval on top candidate pool with expanded pre-fetch depth
   const candidatePool = useMemo(() => candidatePois.slice(0, 60), [candidatePois]);
@@ -390,7 +495,11 @@ export function RecommendedPoisSection({ trips, upcomingTrips, loading }: Recomm
     };
   }, [poisWithPhotos]);
 
-  if (loading || (isFetchingPois && poisWithPhotos.length === 0)) {
+  if (
+    loading ||
+    (!recommendationsLoaded && poisWithPhotos.length === 0) ||
+    (isFetchingPois && poisWithPhotos.length === 0)
+  ) {
     return (
       <div className={styles.container}>
         <div className={styles.loadingContainer}>

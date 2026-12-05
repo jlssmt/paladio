@@ -6,6 +6,26 @@ export interface TripExportData {
   start_date?: string;
   end_date?: string;
   itinerary_data?: unknown;
+  waypoints_count?: number;
+}
+
+export function isDashboardSummaryTrip(trip: TripExportData): boolean {
+  const days = (trip.itinerary_data as { days?: unknown } | null | undefined)?.days;
+  return typeof trip.waypoints_count === 'number' && !Array.isArray(days);
+}
+
+export function mergeFullTripDetails<T extends TripExportData>(
+  selectedTrips: T[],
+  fullTrips: T[]
+): T[] {
+  const fullById = new Map<string, T>();
+  for (const trip of fullTrips) {
+    if (trip.id) fullById.set(trip.id, trip);
+  }
+  return selectedTrips.map((trip) => {
+    if (!trip.id || !isDashboardSummaryTrip(trip)) return trip;
+    return fullById.get(trip.id) ?? trip;
+  });
 }
 
 /**

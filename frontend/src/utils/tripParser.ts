@@ -103,6 +103,7 @@ export function countWaypoints(itineraryData: any): number {
 export function getTripReturnDateTime(trip: {
   end_date?: string;
   itinerary_data?: unknown;
+  return_time?: string | null;
 }): Date | null {
   if (!trip || !trip.end_date) {
     return null;
@@ -111,8 +112,12 @@ export function getTripReturnDateTime(trip: {
   const rawEndDate = trip.end_date.trim();
   if (!rawEndDate) return null;
 
-  // Try extracting any explicit return flight or last POI time from itinerary_data
-  let explicitTimeStr: string | null = null;
+  // Try extracting any explicit return flight or last POI time from the summary
+  // or, for full/offline trips, from itinerary_data.
+  let explicitTimeStr: string | null =
+    typeof trip.return_time === 'string' && trip.return_time.trim()
+      ? trip.return_time.trim()
+      : null;
   const itinerary = trip.itinerary_data as {
     days?: Array<{
       flight_info?: {
@@ -369,8 +374,12 @@ export function extractTotalCost(itineraryData: unknown): number | null {
 export function extractTripTitle(trip?: {
   destination?: string;
   itinerary_data?: unknown;
+  title?: string | null;
 }): string {
   if (!trip) return 'Active Expedition';
+  if (typeof trip.title === 'string' && trip.title.trim()) {
+    return trip.title.trim();
+  }
   const itin = trip.itinerary_data as {
     title?: string;
     manual_constraints?: { title?: string };

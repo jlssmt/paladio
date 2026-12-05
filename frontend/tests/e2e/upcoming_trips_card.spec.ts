@@ -46,7 +46,7 @@ test.describe('Dashboard Upcoming Trips Cards (Card Design from Image)', () => {
     });
 
     // Mock an upcoming trip matching the card in the reference image
-    await page.route(/.*\/api(\/v1)?\/trips\/?(\?.*)?$/, async (route) => {
+    await page.route(/.*\/api(\/v1)?\/trips(\/dashboard\/summaries)?\/?(\?.*)?$/, async (route) => {
       await route.fulfill({
         status: 200,
         headers: getCorsHeaders(route),

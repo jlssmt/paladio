@@ -11,7 +11,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from app.api.deps import get_optional_user
+from app.api.deps import get_current_user, get_optional_user
 from app.api.tickets import router as tickets_router
 from app.api.collections import router as collections_router
 from app.application.trip_editing.expense_service import ExpenseService
@@ -20,6 +20,10 @@ from app.application.trip_editing.revision_diff import (
     apply_inverse_change,
     compute_revision_changes,
     extract_trip_title,
+)
+from app.application.trip_summaries import (
+    build_recommendation_pool,
+    summarize_itinerary,
 )
 from app.core.access import TripAccessLevel, assert_trip_access
 from app.db.models import (
@@ -336,6 +340,65 @@ class TripResponse(TripCreate):
     corridor: str | None = None
     status: str = "active"
     revision: int = 0
+
+
+class TripDashboardPoiSummary(BaseModel):
+    id: str | None = None
+    name: str
+    category: str | None = None
+    city: str | None = None
+    country: str | None = None
+    description: str | None = None
+    photo_url: str | None = None
+    formatted_address: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    duration_mins: float | None = None
+    cost_eur: float | None = None
+
+
+class TripDashboardSummary(BaseModel):
+    id: str
+    destination: str
+    start_date: str
+    end_date: str
+    created_at: str
+    participants: list[TripParticipantResponse] = []
+    tickets_count: int = 0
+    destination_timezone: str | None = None
+    origin_iata: str | None = None
+    destination_iata: str | None = None
+    corridor: str | None = None
+    status: str = "active"
+    revision: int = 0
+    title: str
+    waypoints_count: int = 0
+    total_trip_cost: float | None = None
+    budget_amount: float | None = None
+    budget_currency: str | None = None
+    pace: str | None = None
+    cover_photo: str | None = None
+    return_time: str | None = None
+    itinerary_pois: list[TripDashboardPoiSummary] | None = None
+
+
+class TripDashboardRecommendationPoi(BaseModel):
+    id: str | None = None
+    name: str
+    city: str | None = None
+    category: str | None = None
+    description: str | None = None
+    photo_url: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    taste_match: float | None = None
+    trip_id: str | None = None
+    trip_destination: str | None = None
+
+
+class TripDashboardRecommendationsResponse(BaseModel):
+    visited_keys: list[str]
+    recommendations: list[TripDashboardRecommendationPoi]
 
 
 class TripGenerateRequest(BaseModel):
@@ -1837,6 +1900,90 @@ async def get_trips(
             )
         )
     return response
+
+
+@router.get(
+    "/dashboard/summaries",
+    response_model=list[TripDashboardSummary],
+    response_model_exclude_none=True,
+)
+async def get_trip_dashboard_summaries(
+    include_proposals: bool = Query(
+        False, description="Include deal proposals and superseded items"
+    ),
+    include_itinerary_pois: bool = Query(
+        False, description="Include the POIs already scheduled in each trip"
+    ),
+    current_user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    stmt = select(TripModel).order_by(TripModel.start_date.asc())
+    if not include_proposals:
+        stmt = stmt.filter(
+            TripModel.status.not_in(["deal_proposal", "superseded", "discarded"])
+        )
+
+    result = await session.execute(stmt)
+    trips = result.scalars().all()
+
+    response = []
+    for t in trips:
+        part_models = await _ensure_trip_participants(t, session)
+        parts = [_participant_to_response(p) for p in part_models]
+        t_count = await _get_trip_tickets_count(t.id, session)
+        orig_iata, dest_iata, corridor = _resolve_trip_corridor(t)
+        display = summarize_itinerary(
+            t.itinerary_data,
+            include_itinerary_pois=include_itinerary_pois,
+            fallback_title=t.destination,
+        )
+        response.append(
+            TripDashboardSummary(
+                id=t.id,
+                destination=t.destination,
+                start_date=t.start_date,
+                end_date=t.end_date,
+                created_at=t.created_at.isoformat()
+                if t.created_at
+                else datetime.now(timezone.utc).isoformat(),
+                participants=parts,
+                tickets_count=t_count,
+                destination_timezone=_resolve_trip_timezone(t),
+                origin_iata=orig_iata,
+                destination_iata=dest_iata,
+                corridor=corridor,
+                status=getattr(t, "status", "active") or "active",
+                revision=getattr(t, "revision", 0) or 0,
+                **display,
+            )
+        )
+    return response
+
+
+@router.get(
+    "/dashboard/recommendations",
+    response_model=TripDashboardRecommendationsResponse,
+    response_model_exclude_none=True,
+)
+async def get_trip_dashboard_recommendations(
+    limit: int = Query(200, ge=1, le=1000),
+    current_user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(TripModel)
+        .filter(TripModel.status.not_in(["deal_proposal", "superseded", "discarded"]))
+        .order_by(TripModel.start_date.asc())
+    )
+    result = await session.execute(stmt)
+    trips = result.scalars().all()
+    visited_keys, recommendations = build_recommendation_pool(
+        ((t.id, t.destination, t.itinerary_data) for t in trips), limit=limit
+    )
+    return TripDashboardRecommendationsResponse(
+        visited_keys=visited_keys,
+        recommendations=recommendations,
+    )
 
 
 @router.get("/transit-status", response_model=TransitStatusResponse)

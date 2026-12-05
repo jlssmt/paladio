@@ -115,7 +115,7 @@ test.describe('Dashboard Renovation 4-Quadrant Operational Cockpit', () => {
     };
 
     // Mock upcoming trip with itinerary POIs
-    await page.route(/.*\/api(\/v1)?\/trips\/?(\?.*)?$/, async (route) => {
+    await page.route(/.*\/api(\/v1)?\/trips(\/dashboard\/summaries)?\/?(\?.*)?$/, async (route) => {
       if (route.request().method() === 'OPTIONS') {
         await route.fulfill({
           status: 200,
@@ -425,7 +425,7 @@ test.describe('Dashboard Renovation 4-Quadrant Operational Cockpit', () => {
     });
 
     // Mock trips endpoint returning empty list (no upcoming trips)
-    await page.route(/.*\/api(\/v1)?\/trips\/?(\?.*)?$/, async (route) => {
+    await page.route(/.*\/api(\/v1)?\/trips(\/dashboard\/summaries)?\/?(\?.*)?$/, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -557,7 +557,7 @@ test.describe('Dashboard Renovation 4-Quadrant Operational Cockpit', () => {
       },
     ];
 
-    await page.route(/.*\/api(\/v1)?\/trips\/?(\?.*)?$/, async (route) => {
+    await page.route(/.*\/api(\/v1)?\/trips(\/dashboard\/summaries)?\/?(\?.*)?$/, async (route) => {
       if (route.request().method() === 'OPTIONS') {
         await route.fulfill({
           status: 200,
@@ -712,7 +712,7 @@ test.describe('Dashboard Renovation 4-Quadrant Operational Cockpit', () => {
       });
     });
 
-    await page.route(/.*\/api(\/v1)?\/trips\/?(\?.*)?$/, async (route) => {
+    await page.route(/.*\/api(\/v1)?\/trips(\/dashboard\/summaries)?\/?(\?.*)?$/, async (route) => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
     });
 

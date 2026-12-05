@@ -66,12 +66,12 @@ export default function DashboardPage() {
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useTranslation();
-  const { trips, upcomingTrips, loading, deleteTrip } = useTrips();
+  const { trips, upcomingTrips, loading, deleteTrip } = useTrips({ summary: true });
 
   const nextTrip = upcomingTrips.length > 0 ? upcomingTrips[0] : null;
 
-  // Extract destination photo from itinerary if available
-  const itinPhoto = extractItineraryPhoto(nextTrip?.itinerary_data);
+  // The summary projection carries the cover directly; full/offline trips fall back to itinerary media.
+  const itinPhoto = nextTrip?.cover_photo || extractItineraryPhoto(nextTrip?.itinerary_data);
 
   const nextTripDestination = nextTrip?.destination;
   const poiWatch = useMemo(() => {
@@ -122,9 +122,10 @@ export default function DashboardPage() {
                   title={extractTripTitle(nextTrip)}
                   startDate={nextTrip.start_date}
                   endDate={nextTrip.end_date}
-                  poisCount={countWaypoints(nextTrip.itinerary_data)}
+                  poisCount={nextTrip.waypoints_count ?? countWaypoints(nextTrip.itinerary_data)}
                   photoUrl={nextTripPhoto}
                   itineraryData={nextTrip.itinerary_data}
+                  totalCost={nextTrip.total_trip_cost}
                   participantsCount={nextTrip.participants?.length ?? 1}
                   timezone={nextTrip.destination_timezone}
                 />

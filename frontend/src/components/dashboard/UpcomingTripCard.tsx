@@ -184,8 +184,14 @@ export function UpcomingTripCard({ trip, photoUrl: externalPhotoUrl, onAbort }: 
     };
   }, [trip.start_date, trip.end_date, intlLocale, t]);
 
-  // Dynamic Photo Resolution
-  const photoUrl = resolveTripPhoto(externalPhotoUrl, trip.itinerary_data, destination, rawCity, getPhoto);
+  // Dynamic Photo Resolution. Dashboard summaries carry the cover directly.
+  const photoUrl = resolveTripPhoto(
+    externalPhotoUrl || trip.cover_photo || undefined,
+    trip.itinerary_data,
+    destination,
+    rawCity,
+    getPhoto
+  );
 
   // Extract Important Trip Information Badges (replacing notes)
   const tripHighlights = useMemo(() => {
@@ -203,7 +209,7 @@ export function UpcomingTripCard({ trip, photoUrl: externalPhotoUrl, onAbort }: 
     } | null | undefined;
 
     // 1. Waypoints / Stops count
-    const stops = countWaypoints(trip.itinerary_data);
+    const stops = trip.waypoints_count ?? countWaypoints(trip.itinerary_data);
     if (stops > 0) {
       list.push({
         id: 'stops',
@@ -219,8 +225,14 @@ export function UpcomingTripCard({ trip, photoUrl: externalPhotoUrl, onAbort }: 
     }
 
     // 2. Estimated Cost or Budget
-    const cost = extractTotalCost(trip.itinerary_data);
-    const targetBudget = extractTripBudget(itin);
+    const cost = trip.total_trip_cost ?? extractTotalCost(trip.itinerary_data);
+    const targetBudget =
+      trip.budget_amount != null
+        ? {
+            amount: trip.budget_amount,
+            currency: trip.budget_currency || 'EUR',
+          }
+        : extractTripBudget(itin);
     if (cost && cost > 0) {
       list.push({
         id: 'cost',
@@ -250,8 +262,8 @@ export function UpcomingTripCard({ trip, photoUrl: externalPhotoUrl, onAbort }: 
     }
 
     // 3. Pace
-    if (itin?.travel_constraints?.pace) {
-      const pace = itin.travel_constraints.pace;
+    const pace = trip.pace || itin?.travel_constraints?.pace;
+    if (pace) {
       const paceLower = pace.toLowerCase();
       const localizedPace =
         paceLower === 'leisurely'
@@ -299,7 +311,17 @@ export function UpcomingTripCard({ trip, photoUrl: externalPhotoUrl, onAbort }: 
     }
 
     return list.slice(0, 3);
-  }, [trip.itinerary_data, trip.tickets_count, intlLocale, t]);
+  }, [
+    trip.itinerary_data,
+    trip.tickets_count,
+    trip.waypoints_count,
+    trip.total_trip_cost,
+    trip.budget_amount,
+    trip.budget_currency,
+    trip.pace,
+    intlLocale,
+    t,
+  ]);
 
   const participants = trip.participants || [];
 
