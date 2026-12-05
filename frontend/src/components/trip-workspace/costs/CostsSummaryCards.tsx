@@ -43,6 +43,13 @@ function formatMoneyParts(amount: number, currency: string = 'EUR', intlLocale: 
   }
 }
 
+function formatExchangeRate(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return '';
+  if (rate >= 0.0001) return rate.toFixed(4);
+  const decimals = Math.min(12, Math.max(4, Math.ceil(-Math.log10(rate)) + 4));
+  return rate.toFixed(decimals).replace(/0+$/, '').replace(/\.$/, '');
+}
+
 function SummaryCard({ label, sub, amount, targetAmount, currency = 'EUR', icon, tone, foot }: SummaryCardProps) {
   const { locale } = useTranslation();
   const intlLocale = locale === 'en' ? 'en-US' : locale;
@@ -1136,8 +1143,8 @@ function CurrencyConverterDoubleCard({
   destinationCurrency: string;
   destinationCountryCode?: string;
   destinationCountryName?: string;
-  exchangeRate: number;
-  isLiveRate: boolean;
+  exchangeRate?: number | null;
+  isLiveRate?: boolean;
   onOpenWheelPicker?: () => void;
   onToggleMode?: (mode: 'pace' | 'fx') => void;
 }) {
@@ -1145,10 +1152,17 @@ function CurrencyConverterDoubleCard({
   const intlLocale = locale === 'en' ? 'en-US' : locale;
   const [testAmount, setTestAmount] = useState<string>('100');
   const numAmount = parseFloat(testAmount) || 0;
-  const convertedAmount = numAmount * exchangeRate;
 
   const activeInfo = getCurrencyInfo(activeCurrency);
   const destInfo = getCurrencyInfo(destinationCurrency);
+  const isSameCurrency = activeCurrency.toUpperCase() === destinationCurrency.toUpperCase();
+  const effectiveRate = isSameCurrency
+    ? 1
+    : typeof exchangeRate === 'number' && Number.isFinite(exchangeRate) && exchangeRate > 0
+    ? exchangeRate
+    : null;
+  const convertedAmount = effectiveRate !== null ? numAmount * effectiveRate : null;
+  const formattedRate = effectiveRate !== null ? formatExchangeRate(effectiveRate) : null;
   const displayDestCountryCode = destinationCountryCode || destInfo.countryCode;
   const displayDestCountry = getLocalizedCurrencyCountry(
     displayDestCountryCode,
@@ -1163,6 +1177,7 @@ function CurrencyConverterDoubleCard({
 
   return (
     <div
+      data-testid="costs-currency-converter-card"
       style={{
         borderRadius: '16px',
         padding: '22px 26px',
@@ -1205,16 +1220,16 @@ function CurrencyConverterDoubleCard({
                 {t('costs.live_fx_title')}
               </div>
               <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '0.68rem', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span>{displayActiveCountry}</span>
-                <ArrowRightIcon size={10} color="var(--color-text-muted)" />
                 <span>{displayDestCountry}</span>
+                <ArrowRightIcon size={10} color="var(--color-text-muted)" />
+                <span>{displayActiveCountry}</span>
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {onToggleMode && <ModeToggle mode="fx" onChange={onToggleMode} />}
-            {isLiveRate && (
+            {effectiveRate !== null && isLiveRate && !isSameCurrency && (
               <span
                 style={{
                   fontFamily: 'var(--font-mono, monospace)',
@@ -1248,17 +1263,43 @@ function CurrencyConverterDoubleCard({
           style={{
             marginTop: '16px',
             display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
             gap: '18px',
             alignItems: 'center',
           }}
         >
-          {/* Left Sub-Column: Currency Selector Pill */}
+          {/* Left Sub-Column: Destination (source) and active (converter output) currencies */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '0.68rem', color: 'var(--color-text-muted)' }}>
               {t('costs.select_active_currency')}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background: 'var(--color-surface-subtle, rgba(0, 0, 0, 0.03))',
+                  border: '1px solid var(--color-border-subtle)',
+                  borderRadius: '10px',
+                  padding: '7px 12px',
+                  color: 'var(--color-text-main)',
+                  flex: 1,
+                }}
+              >
+                <FlagIcon countryCode={displayDestCountryCode} width={22} height={15} />
+                <span style={{ fontFamily: 'var(--font-display, "Jost", sans-serif)', fontWeight: 650, fontSize: '0.9rem' }}>
+                  {destinationCurrency}
+                </span>
+                <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                  ({destInfo.symbol})
+                </span>
+              </div>
+
+              <span style={{ color: 'var(--color-text-muted)', display: 'inline-flex', alignItems: 'center' }}>
+                <ArrowRightIcon size={12} color="var(--color-text-muted)" />
+              </span>
+
               <button
                 type="button"
                 data-testid="costs-currency-dial-btn"
@@ -1290,32 +1331,6 @@ function CurrencyConverterDoubleCard({
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </button>
-
-              <span style={{ color: 'var(--color-text-muted)', display: 'inline-flex', alignItems: 'center' }}>
-                <ArrowRightIcon size={12} color="var(--color-text-muted)" />
-              </span>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: 'var(--color-surface-subtle, rgba(0, 0, 0, 0.03))',
-                  border: '1px solid var(--color-border-subtle)',
-                  borderRadius: '10px',
-                  padding: '7px 12px',
-                  color: 'var(--color-text-main)',
-                  flex: 1,
-                }}
-              >
-                <FlagIcon countryCode={displayDestCountryCode} width={22} height={15} />
-                <span style={{ fontFamily: 'var(--font-display, "Jost", sans-serif)', fontWeight: 650, fontSize: '0.9rem' }}>
-                  {destinationCurrency}
-                </span>
-                <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                  ({destInfo.symbol})
-                </span>
-              </div>
             </div>
           </div>
 
@@ -1338,7 +1353,7 @@ function CurrencyConverterDoubleCard({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span style={{ color: 'var(--color-text-muted)', fontSize: '0.8rem' }}>{activeInfo.symbol}</span>
+                <span style={{ color: 'var(--color-text-muted)', fontSize: '0.8rem' }}>{destInfo.symbol}</span>
                 <input
                   type="number"
                   min="0"
@@ -1360,9 +1375,18 @@ function CurrencyConverterDoubleCard({
 
               <span style={{ color: 'var(--color-text-muted)', margin: '0 4px' }}>=</span>
 
-              <div style={{ fontWeight: 700, color: 'var(--color-accent-teal-deep, #0F4C5C)' }}>
-                {destInfo.symbol}
-                {convertedAmount.toLocaleString(intlLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <div
+                data-testid="costs-converted-amount"
+                style={{ fontWeight: 700, color: 'var(--color-accent-teal-deep, #0F4C5C)' }}
+              >
+                {convertedAmount !== null ? (
+                  <>
+                    {activeInfo.symbol}
+                    {convertedAmount.toLocaleString(intlLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </>
+                ) : (
+                  '—'
+                )}
               </div>
             </div>
           </div>
@@ -1381,17 +1405,27 @@ function CurrencyConverterDoubleCard({
           gap: '8px',
         }}
       >
-        <span>
-          {t('costs.live_rate_pair', {
-            from: activeCurrency,
-            rate: exchangeRate.toFixed(4),
-            to: destinationCurrency,
-          })}
-        </span>
-        <span>·</span>
-        <span>
-          1 {destinationCurrency} = {(1 / (exchangeRate || 1)).toFixed(4)} {activeCurrency}
-        </span>
+        {effectiveRate !== null && formattedRate !== null && (
+          <>
+            <span>
+              {isLiveRate && !isSameCurrency
+                ? t('costs.live_rate_pair', {
+                    from: destinationCurrency,
+                    rate: formattedRate,
+                    to: activeCurrency,
+                  })
+                : `1 ${destinationCurrency} = ${formattedRate} ${activeCurrency}`}
+            </span>
+            {!isSameCurrency && (
+              <>
+                <span>·</span>
+                <span>
+                  1 {activeCurrency} = {formatExchangeRate(1 / effectiveRate)} {destinationCurrency}
+                </span>
+              </>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -1416,7 +1450,7 @@ interface CostsSummaryCardsProps {
   destinationCountryCode?: string;
   destinationCountryName?: string;
   destinationCity?: string;
-  exchangeRate?: number;
+  exchangeRate?: number | null;
   isLiveRate?: boolean;
   onOpenCurrencyPicker?: () => void;
   startDate?: string;
@@ -1434,8 +1468,8 @@ export function CostsSummaryCards({
   destinationCountryCode,
   destinationCountryName,
   destinationCity,
-  exchangeRate = 1.0,
-  isLiveRate = true,
+  exchangeRate,
+  isLiveRate = false,
   onOpenCurrencyPicker,
   startDate,
   endDate,
@@ -1450,19 +1484,8 @@ export function CostsSummaryCards({
   const ticketSpend = totals.ticketSpend ?? 0;
   const ticketMoney = formatMoneyParts(ticketSpend, currency, intlLocale);
 
-  const isSameCurrency = (activeCurrency || '').toUpperCase() === (destinationCurrency || '').toUpperCase();
-  const [userSelectedMode, setUserSelectedMode] = useState<'pace' | 'fx' | null>(null);
-  const [prevCurrencyKey, setPrevCurrencyKey] = useState(`${activeCurrency}-${destinationCurrency}`);
-
-  const currentCurrencyKey = `${activeCurrency}-${destinationCurrency}`;
-  if (currentCurrencyKey !== prevCurrencyKey) {
-    setPrevCurrencyKey(currentCurrencyKey);
-    setUserSelectedMode(null);
-  }
-
-  // If the default/active currency is the same as destination currency,
-  // completely remove the exchange option and always display Daily Spending Pace.
-  const cardMode = isSameCurrency ? 'pace' : (userSelectedMode ?? 'fx');
+  // Default to the converter; a mode the user picked survives currency changes.
+  const [cardMode, setCardMode] = useState<'pace' | 'fx'>('fx');
 
   const hasOwe = totals.owe > 0.01;
   const hasOwed = totals.owed > 0.01;
@@ -1486,7 +1509,7 @@ export function CostsSummaryCards({
         }
       `}</style>
 
-      {/* 1. Double Card: Daily Spending Pace (when same currency) or Dual-Mode Smart Card */}
+      {/* 1. Double Card: Dual-Mode Smart Card (converter by default, spending pace on demand) */}
       {cardMode === 'pace' ? (
         <DailyPaceDoubleCard
           activeCurrency={currency}
@@ -1498,7 +1521,7 @@ export function CostsSummaryCards({
           totalSpend={totals.totalSpend}
           ticketSpend={ticketSpend}
           expenses={expenses}
-          onToggleMode={isSameCurrency ? undefined : (m) => setUserSelectedMode(m)}
+          onToggleMode={setCardMode}
         />
       ) : (
         <CurrencyConverterDoubleCard
@@ -1509,7 +1532,7 @@ export function CostsSummaryCards({
           exchangeRate={exchangeRate}
           isLiveRate={isLiveRate}
           onOpenWheelPicker={onOpenCurrencyPicker}
-          onToggleMode={(m) => setUserSelectedMode(m)}
+          onToggleMode={setCardMode}
         />
       )}
 

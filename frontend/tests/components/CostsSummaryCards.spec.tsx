@@ -66,6 +66,14 @@ test.describe('CostsSummaryCards Component - Expenses By Day Graph', () => {
       />
     );
 
+    // The converter is the default card, also when both currencies match.
+    const fx = page.getByTestId('costs-currency-converter-card');
+    await expect(fx).toContainText('1 EUR = 1.0000 EUR');
+    await expect(fx).not.toContainText('Live rate');
+
+    // Spending pace stays one click away.
+    await page.getByRole('button', { name: 'Pace' }).click();
+
     // Verify main card header
     await expect(page.getByText('Daily Spending Pace & Runway')).toBeVisible();
 
@@ -90,5 +98,23 @@ test.describe('CostsSummaryCards Component - Expenses By Day Graph', () => {
     // Verify blue Total Trip Spend card displays / total budget
     await expect(page.getByText('Total trip spend')).toBeVisible();
     await expect(page.getByText(/\/.*1[.,]?339/i)).toBeVisible();
+  });
+
+  test('formats small rates without rounding them to zero or calling them live', async ({ mount, page }) => {
+    await mount(
+      <CostsSummaryCards
+        totals={{ owe: 0, owed: 0, totalSpend: 0, myShare: 0, myPaid: 0, currency: 'EUR' }}
+        activeCurrency="EUR"
+        destinationCurrency="VND"
+        exchangeRate={0.0000356}
+        isLiveRate={false}
+      />
+    );
+
+    const fx = page.getByTestId('costs-currency-converter-card');
+    await expect(fx).toContainText('1 VND = 0.0000356 EUR');
+    await expect(fx).toContainText('1 EUR = 28089.8876 VND');
+    await expect(fx).not.toContainText('Live rate');
+    await expect(fx.getByText('LIVE ECB')).toHaveCount(0);
   });
 });

@@ -396,7 +396,7 @@ const FX_TTL_MS = 1000 * 60 * 60 * 2; // 2 hours
 export async function fetchLiveExchangeRate(
   fromCurrency: string,
   toCurrency: string
-): Promise<{ rate: number; isLive: boolean; date?: string }> {
+): Promise<{ rate: number; isLive: boolean; date?: string; isFallback?: boolean }> {
   const from = fromCurrency.toUpperCase().trim();
   const to = toCurrency.toUpperCase().trim();
 
@@ -499,7 +499,7 @@ export async function fetchLiveExchangeRate(
     // continue
   }
 
-  return { rate: 1.0, isLive: false, date: 'Dynamic' };
+  return { rate: 1.0, isLive: false, date: 'Dynamic', isFallback: true };
 }
 
 // Dynamic exchange rates dictionary. Zero synthetic/hardcoded rates in production code.

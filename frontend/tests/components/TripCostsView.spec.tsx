@@ -174,6 +174,142 @@ test('assigning a Wallet row records and links one expense without changing tota
   expect(expenses).toHaveLength(1);
 });
 
+test('converts destination prices to the profile currency and keeps the dial and pace usable', async ({ mount, page }) => {
+  const trip = {
+    id: 'currency-trip',
+    destination: 'Tokyo, Japan',
+    start_date: '2026-12-01',
+    end_date: '2026-12-03',
+    itinerary_data: {},
+    participants: [{ id: 'alice', trip_id: 'currency-trip', name: 'Alice', role: 'organizer', created_at: '' }],
+  };
+  const user = {
+    id: 'alice',
+    username: 'alice',
+    email: 'alice@paladio.internal',
+    role: 'user',
+    is_active: true,
+    preferences: { default_currency: 'CHF' },
+  };
+
+  await page.evaluate(() => localStorage.setItem('paladio_token', 'TEST_ONLY_TOKEN'));
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/auth/setup-status') return route.fulfill({ json: { setup_required: false } });
+    if (path === '/api/users/me') return route.fulfill({ json: user });
+    if (path === '/api/trips/') return route.fulfill({ json: [trip] });
+    if (path === `/api/trips/${trip.id}/expenses`) return route.fulfill({ json: [] });
+    if (path === `/api/trips/${trip.id}/settlement`) return route.fulfill({ json: { currency: 'CHF', balances: [], transfers: [] } });
+    if (path === `/api/trips/${trip.id}/tickets`) return route.fulfill({ json: { tickets: [] } });
+    if (path === '/api/currency/rates') {
+      const base = url.searchParams.get('base');
+      return route.fulfill({
+        json: {
+          rates: base === 'EUR'
+            ? { EUR: 1, CHF: 0.94, JPY: 170 }
+            : { JPY: 1, CHF: 0.0065, EUR: 0.0062 },
+        },
+      });
+    }
+    return route.fulfill({ json: {} });
+  });
+
+  const view = await mount(<AuthProvider><TripCostsView trip={trip} /></AuthProvider>);
+  const fx = view.getByTestId('costs-currency-converter-card');
+  await expect(fx.getByTestId('costs-currency-dial-btn')).toContainText('CHF');
+  await expect(fx).toContainText('Japan');
+  await expect(fx).toContainText('Switzerland');
+
+  const amount = fx.getByRole('spinbutton', { name: 'Currency amount to convert' });
+  await amount.fill('10000');
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('CHF65.00');
+  await expect(fx).toContainText('1 JPY = 0.0065 CHF');
+  await expect(fx).toContainText('1 CHF = 153.8462 JPY');
+  await expect(fx.getByText('LIVE ECB')).toBeVisible();
+
+  // The dial is the converter output: destination JPY becomes a true 1:1 pair.
+  await fx.getByTestId('costs-currency-dial-btn').click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByText('Japan', { exact: true }).click();
+  await dialog.getByRole('button', { name: /Use Japan/i }).click();
+  await expect(fx.getByTestId('costs-currency-dial-btn')).toContainText('JPY');
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('¥10,000.00');
+  await expect(fx).toContainText('1 JPY = 1.0000 JPY');
+  await expect(fx.getByText('LIVE ECB')).toHaveCount(0);
+
+  // Switching back keeps the typed amount and the destination -> home direction.
+  await fx.getByTestId('costs-currency-dial-btn').click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByText('Switzerland', { exact: true }).click();
+  await dialog.getByRole('button', { name: /Use Switzerland/i }).click();
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('CHF65.00');
+  await expect(amount).toHaveValue('10000');
+
+  // Spending pace remains reachable and the converter can be restored.
+  await fx.getByRole('button', { name: 'Pace' }).click();
+  await expect(view.getByText('Daily Spending Pace & Runway')).toBeVisible();
+  await expect(fx).toHaveCount(0);
+  await view.getByRole('button', { name: 'FX' }).click();
+  await expect(fx).toBeVisible();
+});
+
+test('never shows the previous pair rate while a new converter rate loads', async ({ mount, page }) => {
+  const trip = {
+    id: 'currency-loading-trip',
+    destination: 'Tokyo, Japan',
+    start_date: '2026-12-01',
+    end_date: '2026-12-03',
+    itinerary_data: {},
+  };
+  let jpyRequests = 0;
+  let releaseNewRate!: () => void;
+  const newRateGate = new Promise<void>((resolve) => {
+    releaseNewRate = resolve;
+  });
+
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/auth/setup-status') return route.fulfill({ json: { setup_required: false } });
+    if (path === '/api/trips/') return route.fulfill({ json: [trip] });
+    if (path === `/api/trips/${trip.id}/expenses`) return route.fulfill({ json: [] });
+    if (path === `/api/trips/${trip.id}/settlement`) return route.fulfill({ json: { balances: [], transfers: [] } });
+    if (path === `/api/trips/${trip.id}/tickets`) return route.fulfill({ json: { tickets: [] } });
+    if (path === '/api/currency/destination-currency') {
+      return route.fulfill({ json: { currency: 'JPY', country: 'Japan', country_code: 'JP' } });
+    }
+    if (path === '/api/currency/rates') {
+      const base = url.searchParams.get('base');
+      if (base === 'JPY') {
+        jpyRequests += 1;
+        if (jpyRequests > 1) await newRateGate;
+        return route.fulfill({ json: { rates: { JPY: 1, EUR: 0.006, USD: 0.0062 } } });
+      }
+      return route.fulfill({ json: { rates: { EUR: 1, JPY: 170, USD: 1.1 } } });
+    }
+    return route.fulfill({ json: {} });
+  });
+
+  const view = await mount(<AuthProvider><TripCostsView trip={trip} /></AuthProvider>);
+  const fx = view.getByTestId('costs-currency-converter-card');
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('€0.60');
+  await expect(fx).toContainText('1 JPY = 0.0060 EUR');
+
+  await fx.getByTestId('costs-currency-dial-btn').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByPlaceholder('Search country or currency...').fill('United States');
+  await dialog.getByRole('button', { name: /Use United States/i }).click();
+  await expect(fx.getByTestId('costs-currency-dial-btn')).toContainText('USD');
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('—');
+  await expect(fx).not.toContainText('0.0060 EUR');
+  await expect(fx.getByText('LIVE ECB')).toHaveCount(0);
+
+  releaseNewRate();
+  await expect(fx.getByTestId('costs-converted-amount')).toHaveText('$0.62');
+  await expect(fx).toContainText('1 JPY = 0.0062 USD');
+});
+
 test('allows clearing a ticket price and linking an existing expense', async ({ mount, page }) => {
   await page.route('**/api/trips/test-trip/expenses', (route) => route.fulfill({
     json: [{ id: 'flight-payment', description: 'Flight paid by card', amount: 60, currency: 'EUR' }],
