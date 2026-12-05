@@ -10,7 +10,13 @@ import { getTransitLineTheme, ActiveTransitLineData, registerTransitLineColor, g
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { translate } from '@/stores/localeStore';
-import { useDestinationCurrency, getCurrencyInfo } from '@/utils/currencyResolver';
+import {
+  BASELINE_EUR_RATES,
+  convertCurrency,
+  fetchEurRates,
+  getCurrencyInfo,
+  useDestinationCurrency,
+} from '@/utils/currencyResolver';
 import {
   IzakayaLanternIllustration,
   TeaCeremonyIllustration,
@@ -428,6 +434,19 @@ export function PoiDetailView({
     const info = getCurrencyInfo(activeCurrencyCode);
     return info?.symbol || destMeta.symbol || '€';
   }, [activeCurrencyCode, destMeta.symbol]);
+  const [eurRates, setEurRates] = useState<Record<string, number>>(BASELINE_EUR_RATES);
+
+  useEffect(() => {
+    let active = true;
+    fetchEurRates()
+      .then((rates) => {
+        if (active) setEurRates(rates);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [poi, setPoi] = useState<PoiDetail | null>(() => {
     if (fallbackPoi && (fallbackPoi.name || fallbackPoi.id)) {
@@ -1679,19 +1698,80 @@ export function PoiDetailView({
     return null;
   }, [poi, isHotel, isAirport]);
 
-  const effectiveCost = useMemo(() => {
+  const hotelStayNights = useMemo(() => {
+    if (!hotelTicket) return null;
+    const rawNights = Number(hotelTicket.metadata?.nights);
+    if (Number.isFinite(rawNights) && rawNights > 0) {
+      return Math.round(rawNights);
+    }
+    const startDatePart = hotelTicket.start_time?.split('T')[0]?.split(' ')[0];
+    const endDatePart = hotelTicket.end_time?.split('T')[0]?.split(' ')[0];
+    if (startDatePart && endDatePart) {
+      const startMs = Date.parse(`${startDatePart}T00:00:00Z`);
+      const endMs = Date.parse(`${endDatePart}T00:00:00Z`);
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+        return Math.round((endMs - startMs) / 86_400_000);
+      }
+    }
+    return null;
+  }, [hotelTicket]);
+
+  const { effectiveCost, hotelCostIsPerNight, effectiveCostCurrency } = useMemo(() => {
+    const targetCurrency = activeCurrencyCode.toUpperCase();
+    const hasRate = (code: string) => code === 'EUR' || (typeof eurRates[code] === 'number' && eurRates[code] > 0);
+    // convertCurrency falls back to 1:1 when a rate is missing, so keep the
+    // source currency instead of mislabelling an unconverted amount.
+    const convert = (amount: number, sourceCurrency: string) => {
+      const source = (sourceCurrency || 'EUR').toUpperCase();
+      if (source === targetCurrency || (hasRate(source) && hasRate(targetCurrency))) {
+        return { amount: convertCurrency(amount, source, targetCurrency, eurRates), currency: targetCurrency };
+      }
+      return { amount, currency: source };
+    };
     if (isHotel) {
-      if (poi?.cost_eur && poi.cost_eur > 0) return poi.cost_eur;
-      if (hotelTicket?.price && hotelTicket.price > 0) return hotelTicket.price;
-      return null;
+      if (poi?.cost_eur && poi.cost_eur > 0) {
+        const converted = convert(poi.cost_eur, 'EUR');
+        return {
+          effectiveCost: converted.amount,
+          effectiveCostCurrency: converted.currency,
+          hotelCostIsPerNight: true,
+        };
+      }
+      if (hotelTicket?.price && hotelTicket.price > 0) {
+        const ticketCurrency = (hotelTicket.currency || 'EUR').toUpperCase();
+        const convertedTotal = convert(hotelTicket.price, ticketCurrency);
+        if (hotelStayNights && hotelStayNights > 0) {
+          return {
+            effectiveCost: convertedTotal.amount / hotelStayNights,
+            effectiveCostCurrency: convertedTotal.currency,
+            hotelCostIsPerNight: true,
+          };
+        }
+        return {
+          effectiveCost: convertedTotal.amount,
+          effectiveCostCurrency: convertedTotal.currency,
+          hotelCostIsPerNight: false,
+        };
+      }
+      return { effectiveCost: null, effectiveCostCurrency: targetCurrency, hotelCostIsPerNight: true };
     }
     if (isAirport) {
-      if (poi?.cost_eur && poi.cost_eur > 0) return poi.cost_eur;
-      if (flightTicket?.price && flightTicket.price > 0) return flightTicket.price;
-      return null;
+      if (poi?.cost_eur && poi.cost_eur > 0) {
+        const converted = convert(poi.cost_eur, 'EUR');
+        return {
+          effectiveCost: converted.amount,
+          effectiveCostCurrency: converted.currency,
+          hotelCostIsPerNight: false,
+        };
+      }
+      return { effectiveCost: null, effectiveCostCurrency: targetCurrency, hotelCostIsPerNight: false };
     }
-    return poi?.cost_eur ?? 0;
-  }, [poi, isHotel, isAirport, hotelTicket, flightTicket]);
+    return { effectiveCost: poi?.cost_eur ?? 0, effectiveCostCurrency: targetCurrency, hotelCostIsPerNight: false };
+  }, [poi, isHotel, isAirport, hotelTicket, hotelStayNights, activeCurrencyCode, eurRates]);
+  const effectiveCostSymbol = useMemo(
+    () => getCurrencyInfo(effectiveCostCurrency).symbol || currencySymbol,
+    [effectiveCostCurrency, currencySymbol],
+  );
 
   const showPricingRow = !isTransit && (
     isEditing ||
@@ -2431,7 +2511,7 @@ export function PoiDetailView({
                               color: 'var(--color-text-primary)',
                             }}
                           >
-                            {`${currencySymbol}${Math.round(effectiveCost)}`}
+                            {`${effectiveCostSymbol}${Math.round(effectiveCost)}`}
                           </span>
                           <span
                             style={{
@@ -2440,7 +2520,7 @@ export function PoiDetailView({
                               fontFamily: 'var(--font-code, monospace)',
                             }}
                           >
-                            {t('poi_detail.per_night')}
+                            {hotelCostIsPerNight ? t('poi_detail.per_night') : t('poi_detail.total_stay')}
                           </span>
                         </div>
                       ) : null
@@ -2456,7 +2536,7 @@ export function PoiDetailView({
                               color: 'var(--color-text-primary)',
                             }}
                           >
-                            {`${currencySymbol}${Math.round(effectiveCost)}`}
+                            {`${effectiveCostSymbol}${Math.round(effectiveCost)}`}
                           </span>
                         </div>
                       ) : null
