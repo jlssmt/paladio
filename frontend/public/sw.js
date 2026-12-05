@@ -12,6 +12,10 @@ self.addEventListener('install', (event) => {
   );
 });
 
+function isApiRequest(url) {
+  return url.pathname.startsWith('/api/');
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -21,6 +25,18 @@ self.addEventListener('activate', (event) => {
           keys
             .filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE)
             .map((k) => caches.delete(k))
+        )
+      )
+      .then(() => caches.open(DATA_CACHE))
+      .then((cache) =>
+        cache.keys().then((requests) =>
+          Promise.all(
+            requests
+              // Older releases cached authenticated trip responses. Drop only
+              // those entries so map tiles remain available.
+              .filter((request) => isApiRequest(new URL(request.url)))
+              .map((request) => cache.delete(request))
+          )
         )
       )
       .then(() => self.clients.claim())
@@ -48,8 +64,9 @@ function hostnameMatchesDomain(hostname, domain) {
 
 function isCacheableDataRequest(url) {
   const hostname = (url.hostname || '').toLowerCase();
+  // Authenticated API responses are intentionally excluded: the Cache API is
+  // shared across accounts, so their fallback must never look like fresh data.
   return (
-    url.pathname.startsWith('/api/trips') ||
     url.pathname.includes('/tiles/') ||
     CACHEABLE_TILE_DOMAINS.some((domain) => hostnameMatchesDomain(hostname, domain))
   );

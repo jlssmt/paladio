@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useRef, useState, useEffect } from 'react';
 import { User } from '@/types/auth';
 import {
+  AUTH_TOKEN_STORAGE_KEY,
   fetchCurrentUser,
   fetchSetupStatus,
   getAuthToken,
@@ -14,6 +15,7 @@ import {
 } from '@/utils/api';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { useLocaleStore } from '@/stores/localeStore';
+import { setOfflineSession } from '@/utils/offlineStore';
 
 interface AuthContextType {
   user: User | null;
@@ -35,6 +37,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [setupRequired, setSetupRequired] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [reconnectAttempts, setReconnectAttempts] = useState<number>(0);
+  const storageVerifyRef = useRef(0);
+  const storageRetryTimer = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -48,10 +52,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (!status.setup_required) {
           const storedToken = getAuthToken();
+          if (!storedToken) {
+            setOfflineSession(null);
+          }
           if (storedToken) {
             try {
               const currentUser = await fetchCurrentUser();
               if (ignore) return;
+              if (getAuthToken() !== storedToken) {
+                // Another tab changed the token while this verification was in flight.
+                if (retryTimer) clearTimeout(retryTimer);
+                retryTimer = setTimeout(checkStatus, 0);
+                return;
+              }
+              setOfflineSession({ ownerId: currentUser.id, token: storedToken });
               setUser(currentUser);
               setTokenState(storedToken);
             } catch (err) {
@@ -59,15 +73,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 // Backend went down or is restarting; retry rather than resetting session
                 throw err;
               }
-              console.warn('Stored token invalid or expired. Resetting session.', err);
               if (ignore) return;
+              if (getAuthToken() !== storedToken) {
+                // A new login replaced this token while verification was failing.
+                if (retryTimer) clearTimeout(retryTimer);
+                retryTimer = setTimeout(checkStatus, 0);
+                return;
+              }
+              console.warn('Stored token invalid or expired. Resetting session.', err);
               removeAuthToken();
+              setOfflineSession(null);
               setUser(null);
               setTokenState(null);
             }
           }
         } else {
           removeAuthToken();
+          setOfflineSession(null);
           setUser(null);
           setTokenState(null);
         }
@@ -97,9 +119,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    function verifyStorageToken(nextToken: string, requestId: number) {
+      fetchCurrentUser()
+        .then((currentUser) => {
+          if (storageVerifyRef.current !== requestId || getAuthToken() !== nextToken) return;
+          setOfflineSession({ ownerId: currentUser.id, token: nextToken });
+          setUser(currentUser);
+          setTokenState(nextToken);
+          setSetupRequired(false);
+          setIsLoading(false);
+        })
+        .catch((err) => {
+          if (storageVerifyRef.current !== requestId || getAuthToken() !== nextToken) return;
+          if (isNetworkOrServerDownError(err)) {
+            // Keep the new token; do not turn a transient outage into a logout.
+            if (storageRetryTimer.current) clearTimeout(storageRetryTimer.current);
+            storageRetryTimer.current = setTimeout(() => verifyStorageToken(nextToken, requestId), 1200);
+            return;
+          }
+          removeAuthToken();
+          setOfflineSession(null);
+          setIsLoading(false);
+        });
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key !== AUTH_TOKEN_STORAGE_KEY) return;
+
+      const requestId = ++storageVerifyRef.current;
+      const nextToken = event.newValue;
+      if (storageRetryTimer.current) clearTimeout(storageRetryTimer.current);
+      setOfflineSession(null);
+      setUser(null);
+      setTokenState(null);
+
+      if (!nextToken) {
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      verifyStorageToken(nextToken, requestId);
+    }
+
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      if (storageRetryTimer.current) clearTimeout(storageRetryTimer.current);
+    };
+  }, []);
+
   const login = async (usernameOrEmail: string, pass: string) => {
     const res = await loginApi({ username_or_email: usernameOrEmail, password: pass });
     setAuthToken(res.access_token);
+    setOfflineSession({ ownerId: res.user.id, token: res.access_token });
     setTokenState(res.access_token);
     setUser(res.user);
     setSetupRequired(false);
@@ -108,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const setupAdmin = async (data: { email: string; username: string; password: string }) => {
     const res = await setupMasterAdmin(data);
     setAuthToken(res.access_token);
+    setOfflineSession({ ownerId: res.user.id, token: res.access_token });
     setTokenState(res.access_token);
     setUser(res.user);
     setSetupRequired(false);
@@ -115,15 +190,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     removeAuthToken();
+    setOfflineSession(null);
     setUser(null);
     setTokenState(null);
   };
 
   const refreshUser = async () => {
+    const storedToken = getAuthToken();
+    if (!storedToken) {
+      logout();
+      return;
+    }
     try {
       const currentUser = await fetchCurrentUser();
+      if (getAuthToken() !== storedToken) return;
+      setOfflineSession({ ownerId: currentUser.id, token: storedToken });
       setUser(currentUser);
-    } catch {
+    } catch (err) {
+      if (getAuthToken() !== storedToken) return;
+      if (isNetworkOrServerDownError(err)) return;
       logout();
     }
   };

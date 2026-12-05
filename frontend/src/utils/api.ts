@@ -144,7 +144,8 @@ export const resolveApiMediaUrl = (url: string): string => {
   return sanitizeImageUrl(`${base}${cleanPath}`);
 };
 
-const TOKEN_KEY = 'paladio_token';
+export const AUTH_TOKEN_STORAGE_KEY = 'paladio_token';
+const TOKEN_KEY = AUTH_TOKEN_STORAGE_KEY;
 
 export const getAuthToken = (): string | null => {
   if (typeof window === 'undefined') return null;
@@ -205,7 +206,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
     } catch {
       // ignore
     }
-    throw new Error(errorDetail);
+    throw Object.assign(new Error(errorDetail), { status: res.status });
   }
 
   if (res.status === 204) {
@@ -213,6 +214,25 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
   }
 
   return res.json();
+}
+
+export function getApiErrorStatus(err: unknown): number | null {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : null;
+}
+
+let liveRequestSequence = 0;
+
+/**
+ * Adds a unique, non-secret query key to live trip requests. It misses any
+ * stale entry an older service worker may still have cached for the same path.
+ */
+export function withNetworkOnlyQuery(url: string): string {
+  const separator = url.includes('?') ? '&' : '?';
+  const nonce =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${(++liveRequestSequence).toString(36)}`;
+  return `${url}${separator}_paladio_live=${nonce}`;
 }
 
 /**
