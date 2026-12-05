@@ -17,6 +17,7 @@ from app.api.trips import router as trips_router
 from app.api.users import router as users_router
 from app.api.weather import router as weather_router
 from app.api.websockets import router as websockets_router
+from app.core.compression import TripJsonGZipMiddleware
 from app.infrastructure.scoring.hybrid_scorer import HybridSovereignScorer
 from app.services.trip_generation_manager import TripGenerationManager
 from app.services.updater_service import get_current_installed_version
@@ -170,6 +171,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Scoped gzip for large read-only trip JSON; auth, uploads, downloads and streams
+# stay untouched.
+app.add_middleware(TripJsonGZipMiddleware)
 
 
 @app.get("/health")
