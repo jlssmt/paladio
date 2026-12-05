@@ -17,6 +17,7 @@ CORE_TOOLS = {
     "add_meal",
     "remove_stop",
     "move_stop",
+    "set_stop_time",
     "optimize_day",
     "what_if",
     "undo_last_change",

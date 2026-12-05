@@ -1,31 +1,30 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
-from app.domain.schemas.itinerary_document import ItineraryDocument
+from app.application.trip_editing.schemas import ChangeWarning
+from app.application.trip_editing.time_utils import (
+    effective_transit_minutes,
+    format_clock_minutes,
+    parse_legacy_clock_minutes,
+)
+from app.domain.schemas.itinerary_document import DayPlan, ItineraryDocument, Stop
 from app.services.transit_service import ensure_walking_legs_populated
 from app.services.trip_reoptimization_service import TripReoptimizationService
 
 logger = logging.getLogger(__name__)
 
 
-def _time_to_minutes(val: Any) -> int:
-    if isinstance(val, (int, float)):
-        return int(val)
-    if isinstance(val, str) and ":" in val:
-        try:
-            parts = val.split(":")
-            return int(parts[0]) * 60 + int(parts[1])
-        except (ValueError, IndexError):
-            pass
-    return 540  # 09:00 default
-
-
-def _minutes_to_time_str(mins: int) -> str:
-    h = (mins // 60) % 24
-    m = mins % 60
-    return f"{h:02d}:{m:02d}"
+def _is_pinned(stop: Stop, day_plan: DayPlan) -> bool:
+    poi = stop.poi if isinstance(stop.poi, dict) else {}
+    return bool(
+        stop.is_locked
+        or stop.is_fixed
+        or poi.get("is_locked")
+        or poi.get("is_fixed")
+        or poi.get("locked")
+        or stop.stop_id in (day_plan.locked_stops or [])
+    )
 
 
 class RecomputeService:
@@ -42,11 +41,11 @@ class RecomputeService:
         doc: ItineraryDocument,
         day: int,
         destination_city: str,
-    ) -> None:
+    ) -> list[ChangeWarning]:
         """
         Refreshes transit legs and recalculates cumulative schedule times
         for a specific day without reordering stops.
-        Honors locked stop times where set.
+        Honors pinned stop times and reports collisions with the running chain.
         """
         day_plan = None
         for d in doc.days:
@@ -55,40 +54,60 @@ class RecomputeService:
                 break
 
         if not day_plan or not day_plan.itinerary.path:
-            return
+            return []
 
         # 1. Determine day start time
-        curr_time = 540  # Default 09:00
+        curr_time = None
         if day_plan.hotel_depot and day_plan.hotel_depot.get("start_time"):
-            curr_time = _time_to_minutes(day_plan.hotel_depot["start_time"])
+            curr_time = parse_legacy_clock_minutes(day_plan.hotel_depot["start_time"])
 
         path = day_plan.itinerary.path
         total_time_mins = 0
+        warnings: list[ChangeWarning] = []
 
         for i, stop in enumerate(path):
             dwell = stop.duration or 60
 
-            # If stop is locked and has scheduled start, snap to it if reasonable
-            if stop.is_locked and stop.scheduled_start is not None:
-                stop_start = _time_to_minutes(stop.scheduled_start)
-                curr_time = max(curr_time, stop_start)
-            else:
-                stop.scheduled_start = _minutes_to_time_str(curr_time)
+            # Pinned stops keep their exact start. Do not rewind the chain for
+            # later flexible stops when a pinned commitment conflicts.
+            pinned_start = None
+            if _is_pinned(stop, day_plan):
+                pinned_start = parse_legacy_clock_minutes(stop.scheduled_start)
 
-            curr_time += dwell
-            stop.scheduled_end = _minutes_to_time_str(curr_time)
+            if pinned_start is not None:
+                if i > 0 and curr_time is not None and pinned_start < curr_time:
+                    stop_name = (stop.poi or {}).get("name") or "stop"
+                    warnings.append(
+                        ChangeWarning(
+                            code="SCHEDULE_OVERLAP",
+                            severity="warning",
+                            message=(
+                                f"'{stop_name}' is pinned at "
+                                f"{format_clock_minutes(pinned_start)} but overlaps "
+                                f"the preceding itinerary, which reaches "
+                                f"{format_clock_minutes(curr_time)}."
+                            ),
+                            stop_id=stop.stop_id,
+                            day=day_plan.day,
+                        )
+                    )
+                stop.scheduled_end = format_clock_minutes(pinned_start + dwell)
+                if curr_time is None:
+                    curr_time = pinned_start + dwell
+                else:
+                    curr_time = max(curr_time, pinned_start + dwell)
+            else:
+                start = curr_time if curr_time is not None else 540
+                stop.scheduled_start = format_clock_minutes(start)
+                curr_time = start + dwell
+                stop.scheduled_end = format_clock_minutes(curr_time)
 
             # Estimate / populate transit leg to next stop if not last
             if i < len(path) - 1:
                 next_stop = path[i + 1]
-                leg = next_stop.transit_from_previous
-                transit_mins = 15  # Default reasonable transfer
-                if isinstance(leg, dict) and leg.get("duration_minutes"):
-                    transit_mins = int(round(float(leg["duration_minutes"])))
-                elif hasattr(leg, "duration_minutes") and getattr(
-                    leg, "duration_minutes", 0
-                ):
-                    transit_mins = int(round(float(getattr(leg, "duration_minutes"))))
+                transit_mins = effective_transit_minutes(
+                    next_stop.transit_from_previous
+                )
                 curr_time += transit_mins
                 total_time_mins += transit_mins
 
@@ -116,6 +135,8 @@ class RecomputeService:
                                 ]
         except Exception as e:
             logger.warning(f"Could not refresh walking legs for Day {day}: {e}")
+
+        return warnings
 
     @classmethod
     async def reoptimize_day(

@@ -157,7 +157,7 @@ mcp.tool(
 # 3. Itinerary Editing Tools
 mcp.tool(
     name="add_stop",
-    description="Adds a stop to a specific day in the itinerary (from poi_id or custom place).",
+    description="Adds a stop to a specific day (poi_id or custom place). An explicit scheduled_start pins that exact local time and auto-places chronologically.",
     annotations=make_annotations(read_only=False),
 )(tools.add_stop)
 
@@ -187,7 +187,7 @@ mcp.tool(
 
 mcp.tool(
     name="set_stop_time",
-    description="Pins a specific start time for a stop and locks it as a fixed point.",
+    description="Pins a stop's exact local start (optional scheduled_end) and locks it as a fixed point; schedule conflicts are reported.",
     annotations=make_annotations(read_only=False),
 )(tools.set_stop_time)
 

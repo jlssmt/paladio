@@ -187,8 +187,10 @@ class TripService:
             if recompute_day is not None:
                 affected_days.add(recompute_day)
             for d in affected_days:
-                await RecomputeService.cascade_day(
-                    doc, day=d, destination_city=trip.destination
+                changeset.warnings.extend(
+                    await RecomputeService.cascade_day(
+                        doc, day=d, destination_city=trip.destination
+                    )
                 )
 
         # Validate

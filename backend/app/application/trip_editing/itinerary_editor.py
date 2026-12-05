@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from app.application.trip_editing.schemas import Change, ChangeSet
+from app.application.trip_editing.time_utils import parse_explicit_clock_minutes
 from app.domain.schemas.itinerary_document import (
     DayItinerary,
     DayPlan,
@@ -40,6 +41,7 @@ class ItineraryEditor:
         custom_stop: bool = False,
         notes: Optional[str] = None,
         scheduled_start: Optional[int | str] = None,
+        insert_index: Optional[int] = None,
     ) -> tuple[ChangeSet, Stop]:
         _, day_plan = cls._find_day(doc, day)
         new_stop_id = str(uuid.uuid4())
@@ -52,8 +54,18 @@ class ItineraryEditor:
             scheduled_start=scheduled_start,
         )
 
+        if scheduled_start is not None:
+            # An explicit local time is a fixed commitment, not an auto-placement hint.
+            stop.is_locked = True
+            if day_plan.locked_stops is None:
+                day_plan.locked_stops = []
+            if new_stop_id not in day_plan.locked_stops:
+                day_plan.locked_stops.append(new_stop_id)
+
         insert_idx = len(day_plan.itinerary.path)
-        if after_stop_id:
+        if insert_index is not None:
+            insert_idx = max(0, min(insert_index, len(day_plan.itinerary.path)))
+        elif after_stop_id:
             for idx, s in enumerate(day_plan.itinerary.path):
                 if s.stop_id == after_stop_id:
                     insert_idx = idx + 1
@@ -215,12 +227,22 @@ class ItineraryEditor:
         before_time = {
             "scheduled_start": stop.scheduled_start,
             "scheduled_end": stop.scheduled_end,
+            "duration": stop.duration,
             "is_locked": stop.is_locked,
         }
 
         stop.scheduled_start = scheduled_start
+        start_mins = parse_explicit_clock_minutes(scheduled_start)
         if scheduled_end is not None:
             stop.scheduled_end = scheduled_end
+            end_mins = parse_explicit_clock_minutes(scheduled_end)
+            if (
+                start_mins is not None
+                and end_mins is not None
+                and end_mins > start_mins
+            ):
+                # The explicit window defines the actual dwell duration.
+                stop.duration = end_mins - start_mins
         if lock:
             stop.is_locked = True
             if day_plan.locked_stops is None:
@@ -239,6 +261,7 @@ class ItineraryEditor:
                 after={
                     "scheduled_start": stop.scheduled_start,
                     "scheduled_end": stop.scheduled_end,
+                    "duration": stop.duration,
                     "is_locked": stop.is_locked,
                 },
             )
