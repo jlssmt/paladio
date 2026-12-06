@@ -681,6 +681,16 @@ export function TripWorkspace({ trip, onTripUpdated }: TripWorkspaceProps) {
         duration_mins: place.durationMins,
         cost_eur: place.costEur,
         description: place.description,
+        rating: place.rating ?? null,
+        source: place.source,
+        match_type: place.matchType,
+        address: place.address ?? null,
+        hours: place.hours ?? null,
+        hours_summary: place.hoursSummary ?? null,
+        scoring: {
+          rating: place.rating ?? undefined,
+          reviews: place.reviewCount ?? undefined,
+        },
       };
       setInspectedPoiId(pid);
       setInspectedPoiFallback(fallback);

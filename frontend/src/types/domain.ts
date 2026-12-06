@@ -270,6 +270,8 @@ export interface PoiDetail {
   cost_eur: number;
   cost_is_estimated: boolean;
   cost_source?: string | null;
+  source?: string | null;
+  match_type?: string | null;
   scoring: {
     rating?: number | null;
     reviews?: number | null;
@@ -291,6 +293,8 @@ export interface PoiDetail {
   doc_quality?: string;
   hours_known?: boolean;
   osm_opening_hours?: string | null;
+  hours?: string[] | null;
+  hours_summary?: string | null;
   daily_windows?: Array<Array<{ start: number; end: number }>>;
   photos: PoiPhotoItem[];
   transit_info?: PoiTransitInfo | null;

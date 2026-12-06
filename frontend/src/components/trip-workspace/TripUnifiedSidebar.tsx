@@ -95,12 +95,14 @@ function SearchPoiThumbnail({ id, name, category, photoUrl, city = '' }: SearchP
   const [imgFailed, setImgFailed] = useState(false);
 
   const resolvedPhoto = photoUrl || getPhoto(id) || getPhoto(name);
+  const isGooglePlace = Boolean(id?.startsWith('google-'));
 
   useEffect(() => {
+    if (isGooglePlace) return;
     if (!resolvedPhoto && (id || name)) {
       requestPhoto({ id, name, city, photo_url: photoUrl });
     }
-  }, [id, name, city, photoUrl, resolvedPhoto, requestPhoto]);
+  }, [id, name, city, photoUrl, resolvedPhoto, requestPhoto, isGooglePlace]);
 
   return (
     <div
@@ -153,9 +155,10 @@ interface PoiSearchResponseData {
   total?: number | null;
   city_total_pois?: number | null;
   is_hydrating?: boolean;
+  search_source?: string | null;
 }
 
-export function isCustomPoi(p: { id?: string; match_type?: string; source?: string; metadata?: any; metadata_field?: any; cost_source?: string }) {
+export function isCustomPoi(p: { id?: string; match_type?: string; source?: string; metadata?: any; metadata_field?: any; cost_source?: string | null }) {
   const idStr = String(p?.id || '');
   const matchType = p?.match_type;
   const source = p?.source || p?.metadata?.source || (p as any)?.metadata_field?.source;
@@ -166,6 +169,12 @@ export function isCustomPoi(p: { id?: string; match_type?: string; source?: stri
     source === 'user_created' ||
     costSource === 'user'
   );
+}
+
+function matchesGoogleCategory(poi: PoiApiItem, category: string) {
+  if (!category || category === 'all') return true;
+  const type = classifyPoiCategory(poi.category, poi.name).type;
+  return category === 'attraction' ? type === 'attraction' || type === 'general' : type === category;
 }
 
 export interface TripUnifiedSidebarProps {
@@ -1482,6 +1491,8 @@ export function TripUnifiedSidebar({
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchReqSeqRef = useRef<number>(0);
+  const googleResultsActiveRef = useRef(false);
+  const previousDestinationRef = useRef(destinationCity);
   const [searchData, setSearchData] = useState<PoiSearchResponseData | null>(null);
   const [isLoadingSearch, setIsLoadingSearch] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -1492,6 +1503,33 @@ export function TripUnifiedSidebar({
   const [isAddPoiModalOpen, setIsAddPoiModalOpen] = useState(false);
   const [onlyCustomPois, setOnlyCustomPois] = useState(false);
   const [isDownloadingPois, setIsDownloadingPois] = useState(false);
+
+  useEffect(() => {
+    if (previousDestinationRef.current === destinationCity) return;
+    previousDestinationRef.current = destinationCity;
+    const timer = setTimeout(() => {
+      googleResultsActiveRef.current = false;
+      searchAbortRef.current?.abort();
+      searchReqSeqRef.current += 1;
+      setIsLoadingSearch(false);
+      setIsLoadingMore(false);
+      setSearchData(null);
+      setSearchQuery('');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [destinationCity]);
+
+  const handleSearchQueryChange = (value: string) => {
+    if (!value.trim()) {
+      googleResultsActiveRef.current = false;
+      searchAbortRef.current?.abort();
+      searchReqSeqRef.current += 1;
+      setIsLoadingSearch(false);
+      setIsLoadingMore(false);
+      setSearchData(null);
+    }
+    setSearchQuery(value);
+  };
 
   const handlePoiCreated = useCallback(
     (newPoi: PoiApiItem) => {
@@ -1980,12 +2018,24 @@ export function TripUnifiedSidebar({
 
   // Execute Dynamic POI Search
   const executeSearch = useCallback(
-    async (queryText: string, cat?: string, offset: number = 0, append: boolean = false, customOnly?: boolean) => {
+    async (
+      queryText: string,
+      cat?: string,
+      offset: number = 0,
+      append: boolean = false,
+      customOnly?: boolean,
+      explicitGoogle: boolean = false
+    ) => {
       const q = queryText.trim();
       const currentCat = cat !== undefined ? cat : activeCategory;
       const isCategoryBrowse = !q && currentCat && currentCat !== 'all';
       const isAllBrowse = !q && (!currentCat || currentCat === 'all');
       const isCustomOnly = customOnly !== undefined ? customOnly : onlyCustomPois;
+
+      // Typed Google results stay put until the user explicitly searches or leaves text mode.
+      if (googleResultsActiveRef.current && (append || !explicitGoogle)) {
+        return;
+      }
 
       if (append) {
         setIsLoadingMore(true);
@@ -2037,6 +2087,56 @@ export function TripUnifiedSidebar({
           headers['Authorization'] = `Bearer ${token}`;
         }
 
+        const shouldUseGoogle =
+          explicitGoogle && Boolean(q) && !isCustomOnly && !spatialCircle;
+
+        if (shouldUseGoogle) {
+          googleResultsActiveRef.current = true;
+          try {
+            const googleRes = await fetch(`${baseUrl}/pois/google-search`, {
+              method: 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: q, city: destinationCity, limit: 20 }),
+              signal,
+            });
+            if (googleRes.ok) {
+              const googleData: PoiSearchResponseData = await googleRes.json();
+              if (reqId !== searchReqSeqRef.current) {
+                return;
+              }
+              const googleResults = Array.isArray(googleData.results)
+                ? googleData.results.filter((poi) => matchesGoogleCategory(poi, currentCat))
+                : [];
+              if (googleResults.length > 0) {
+                googleData.results = googleResults;
+                googleData.total = googleResults.length;
+                googleData.search_source = 'google';
+                setSearchData(googleData);
+                googleResultsActiveRef.current = true;
+                if (onCategoryPoisChange && activeTab === 'search') {
+                  onCategoryPoisChange(googleResults);
+                }
+                return;
+              }
+            }
+            if (reqId === searchReqSeqRef.current) {
+              googleResultsActiveRef.current = false;
+            }
+          } catch (err: unknown) {
+            if (err instanceof Error && err.name === 'AbortError') {
+              return;
+            }
+            if (reqId === searchReqSeqRef.current) {
+              googleResultsActiveRef.current = false;
+            }
+            console.warn('Google place search unavailable; using catalog fallback.');
+          }
+        }
+
+        if (reqId !== searchReqSeqRef.current) {
+          return;
+        }
+
         const res = await fetch(
           `${baseUrl}/pois/search?city=${encodeURIComponent(
             destinationCity
@@ -2056,6 +2156,8 @@ export function TripUnifiedSidebar({
         if (!Array.isArray(data.results)) {
           data.results = [];
         }
+        data.search_source = data.search_source || 'catalog';
+        googleResultsActiveRef.current = false;
 
         // Ensure exact_match is included in results list so exact-name queries never show 0 items
         if (data.exact_match_found && data.exact_match) {
@@ -2228,8 +2330,17 @@ export function TripUnifiedSidebar({
     !isLoadingSearch &&
     destinationCity &&
     searchData &&
+    searchData.search_source !== 'google' &&
     (searchData.city_total_pois === 0 || (searchData.total === 0 && !searchQuery.trim() && activeCategory === 'all'))
   );
+  const willSearchGoogle = Boolean(
+    searchQuery.trim() && !onlyCustomPois && !spatialCircle
+  );
+  const retainedQuery =
+    searchData?.query?.trim() && searchData.query.trim() !== searchQuery.trim()
+      ? searchData.query.trim()
+      : null;
+  const isGoogleSource = searchData?.search_source === 'google';
 
   // Sync external categoryFilter
   const [prevCategoryFilter, setPrevCategoryFilter] = useState(categoryFilter);
@@ -2255,6 +2366,7 @@ export function TripUnifiedSidebar({
 
   const handleCategoryClick = (catId: string) => {
     const nextCat = activeCategory === catId ? 'all' : catId;
+    googleResultsActiveRef.current = false;
     if (searchAbortRef.current) {
       searchAbortRef.current.abort();
     }
@@ -2301,9 +2413,14 @@ export function TripUnifiedSidebar({
       );
     }
 
+    if (searchData.search_source === 'google' && activeCategory !== 'all') {
+      list = list.filter((p) => matchesGoogleCategory(p, activeCategory));
+    }
+
     // Cost range filter: [min, max] where max >= 100 means 100+
     if (costRange[0] > 0 || costRange[1] < 100) {
       list = list.filter((p) => {
+        if (p.cost_known === false) return true;
         const cost = p.cost_eur || 0;
         if (cost < costRange[0]) return false;
         if (costRange[1] < 100 && cost > costRange[1]) return false;
@@ -2314,6 +2431,7 @@ export function TripUnifiedSidebar({
     // Duration range filter: [min, max] in mins where max >= 240 means 240m+ (4h+)
     if (durationRange[0] > 15 || durationRange[1] < 240) {
       list = list.filter((p) => {
+        if (p.duration_known === false) return true;
         const dur = p.duration_mins || 60;
         if (dur < durationRange[0]) return false;
         if (durationRange[1] < 240 && dur > durationRange[1]) return false;
@@ -2347,7 +2465,12 @@ export function TripUnifiedSidebar({
 
     // Sort
     if (sortOption === 'cost') {
-      list.sort((a, b) => a.cost_eur - b.cost_eur);
+      list.sort((a, b) => {
+        const aUnknown = a.cost_known === false ? 1 : 0;
+        const bUnknown = b.cost_known === false ? 1 : 0;
+        if (aUnknown !== bUnknown) return aUnknown - bUnknown;
+        return a.cost_eur - b.cost_eur;
+      });
     } else if (sortOption === 'name') {
       list.sort((a, b) => a.name.localeCompare(b.name, locale === 'en' ? undefined : locale));
     } else if (sortOption === 'best') {
@@ -4219,11 +4342,11 @@ export function TripUnifiedSidebar({
                           type="text"
                           data-testid="unified-search-input"
                           value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onChange={(e) => handleSearchQueryChange(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
-                              executeSearch(searchQuery, activeCategory);
+                              executeSearch(searchQuery, activeCategory, 0, false, undefined, true);
                             }
                           }}
                           placeholder={t('sidebar.search_placeholder', { city: destinationCity || t('sidebar.city_fallback_lower') })}
@@ -4239,7 +4362,8 @@ export function TripUnifiedSidebar({
                         {searchQuery && (
                           <button
                             type="button"
-                            onClick={() => setSearchQuery('')}
+                            data-testid="clear-search-btn"
+                            onClick={() => handleSearchQueryChange('')}
                             aria-label={t('sidebar.clear_search_aria')}
                             style={{
                               border: 'none',
@@ -4258,7 +4382,8 @@ export function TripUnifiedSidebar({
                       <button
                         type="button"
                         data-testid="unified-search-btn"
-                        onClick={() => executeSearch(searchQuery, activeCategory)}
+                        aria-label={willSearchGoogle ? t('sidebar.search_google_btn') : t('sidebar.search_btn')}
+                        onClick={() => executeSearch(searchQuery, activeCategory, 0, false, undefined, true)}
                         style={{
                           width: '100%',
                           padding: '10px',
@@ -4282,8 +4407,27 @@ export function TripUnifiedSidebar({
                         ) : (
                           <SearchIcon size={14} color="#FFFFFF" />
                         )}
-                        <span>{isLoadingSearch ? t('sidebar.searching_btn') : t('sidebar.search_btn')}</span>
+                        <span>
+                          {isLoadingSearch
+                            ? t('sidebar.searching_btn')
+                            : willSearchGoogle
+                            ? t('sidebar.search_google_btn')
+                            : t('sidebar.search_btn')}
+                        </span>
                       </button>
+                      {willSearchGoogle && (
+                        <span
+                          data-testid="google-search-hint"
+                          style={{
+                            fontSize: '10.5px',
+                            color: 'var(--color-text-muted)',
+                            textAlign: 'center',
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {t('sidebar.google_search_hint')}
+                        </span>
+                      )}
                     </div>
 
                     {/* 3. Filter Chips Row (Matching [Filters] [Stops] [Times] [Price]) */}
@@ -4325,6 +4469,7 @@ export function TripUnifiedSidebar({
                           const nextState = !onlyCustomPois;
                           setOnlyCustomPois(nextState);
                           if (nextState) {
+                            googleResultsActiveRef.current = false;
                             executeSearch(searchQuery, activeCategory, 0, false, true);
                           }
                         }}
@@ -4365,7 +4510,11 @@ export function TripUnifiedSidebar({
                       }}
                     >
                       <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                        {searchQuery
+                        {retainedQuery
+                          ? t('sidebar.results_for', { query: retainedQuery })
+                          : searchData?.search_source === 'google' && searchData.query
+                          ? t('sidebar.results_for', { query: searchData.query })
+                          : searchQuery
                           ? t('sidebar.results_for', { query: searchQuery })
                           : activeCategory === 'all'
                           ? t('sidebar.recommended_for_you')
@@ -4374,21 +4523,51 @@ export function TripUnifiedSidebar({
                               city: destinationCity || t('sidebar.city_fallback_upper'),
                             })}
                       </span>
-                      <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>
-                        {isPoiDatabaseEmpty
-                          ? t('sidebar.zero_places_upper')
-                          : filteredSearchResults.length === 0
-                          ? t('sidebar.zero_places_upper')
-                          : searchData?.total != null
-                          ? searchData.total > 1000
-                            ? t('sidebar.plus_places_upper', { count: Math.floor(searchData.total / 500) * 500 })
-                            : t('sidebar.places_upper_count', { count: searchData.total })
-                          : t('sidebar.places_upper_count', { count: filteredSearchResults.length })}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        {searchData?.search_source && (
+                          <span
+                            data-testid="search-source-badge"
+                            data-source={isGoogleSource ? 'google' : 'catalog'}
+                            style={{
+                              fontSize: '9.5px',
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 700,
+                              letterSpacing: '0.04em',
+                              textTransform: 'uppercase',
+                              borderRadius: '999px',
+                              padding: '2px 7px',
+                              ...(isGoogleSource
+                                ? {
+                                    color: 'var(--color-accent-primary)',
+                                    background: 'rgba(15, 76, 92, 0.08)',
+                                    border: '1px solid rgba(15, 76, 92, 0.18)',
+                                  }
+                                : {
+                                    color: 'var(--color-text-muted)',
+                                    border: '1px solid var(--color-border)',
+                                  }),
+                            }}
+                          >
+                            {isGoogleSource ? t('sidebar.source_google') : t('sidebar.source_catalog')}
+                          </span>
+                        )}
+                        <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>
+                          {isPoiDatabaseEmpty
+                            ? t('sidebar.zero_places_upper')
+                            : filteredSearchResults.length === 0
+                            ? t('sidebar.zero_places_upper')
+                            : searchData?.total != null
+                            ? searchData.total > 1000
+                              ? t('sidebar.plus_places_upper', { count: Math.floor(searchData.total / 500) * 500 })
+                              : t('sidebar.places_upper_count', { count: searchData.total })
+                            : t('sidebar.places_upper_count', { count: filteredSearchResults.length })}
+                        </span>
+                      </div>
                     </div>
 
                     {/* POI Database Download Card */}
-                    {(isPoiDatabaseEmpty || (isDownloadingPois && (searchData?.city_total_pois || 0) === 0)) && (
+                    {(isPoiDatabaseEmpty || (isDownloadingPois && (searchData?.city_total_pois || 0) === 0)) &&
+                      searchData?.search_source !== 'google' && (
                       <div
                         data-testid="poi-database-download-card"
                         style={{
@@ -4566,6 +4745,15 @@ export function TripUnifiedSidebar({
                               durationMins: poi.duration_mins,
                               costEur: poi.cost_eur,
                               description: poi.description,
+                              rating: poi.rating ?? poi.scoring?.rating ?? null,
+                              reviewCount: poi.review_count ?? poi.scoring?.reviews ?? null,
+                              source: poi.source,
+                              matchType: poi.match_type,
+                              address: poi.address,
+                              hours: poi.hours,
+                              hoursSummary: poi.hours_summary,
+                              costKnown: poi.cost_known,
+                              durationKnown: poi.duration_known,
                             });
                           }}
                           style={{
@@ -4627,14 +4815,33 @@ export function TripUnifiedSidebar({
                                           : poi.category;
                                       })()
                                     : t('sidebar.default_attraction'))}{' '}
-                                  · {t('sidebar.duration_mins_long', { mins: poi.duration_mins })}
+                                  {poi.duration_known !== false && (
+                                    <> · {t('sidebar.duration_mins_long', { mins: poi.duration_mins })}</>
+                                  )}
                                 </div>
                               </div>
                             </div>
 
-                            {/* Price Tag & Bookmark */}
+                            {/* Price Tag, Google Rating & Bookmark */}
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                              {!isAnchorRecommendation && (
+                              {!isAnchorRecommendation && poi.cost_known === false ? (
+                                (() => {
+                                  const rating = poi.rating ?? poi.scoring?.rating;
+                                  if (!rating || rating <= 0) return null;
+                                  const reviews = poi.review_count ?? poi.scoring?.reviews;
+                                  return (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--color-text-primary)' }}>
+                                      <StarIcon size={12} fill="#F59E0B" color="#F59E0B" />
+                                      <span style={{ fontSize: '13px', fontWeight: 700 }}>{rating.toFixed(1)}</span>
+                                      {reviews ? (
+                                        <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>
+                                          ({reviews.toLocaleString(locale === 'en' ? undefined : locale)})
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  );
+                                })()
+                              ) : !isAnchorRecommendation ? (
                                 <div style={{ textAlign: 'right' }}>
                                   <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
                                     {poi.cost_eur === 0 ? t('sidebar.free_upper') : `${currencySymbol}${poi.cost_eur}`}
@@ -4643,7 +4850,7 @@ export function TripUnifiedSidebar({
                                     <div style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>{t('sidebar.per_pax_short')}</div>
                                   )}
                                 </div>
-                              )}
+                              ) : null}
                               {isCustomPoi(poi) && (
                                 <button
                                   type="button"
@@ -4739,7 +4946,13 @@ export function TripUnifiedSidebar({
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                               <ClockIcon size={12} color="var(--color-text-muted)" />
-                              <span>{t('sidebar.suggested_stay', { mins: poi.duration_mins })}</span>
+                              <span>
+                                {poi.hours_summary
+                                  ? poi.hours_summary
+                                  : poi.duration_known === false
+                                  ? t('sidebar.hours_not_listed')
+                                  : t('sidebar.suggested_stay', { mins: poi.duration_mins })}
+                              </span>
                             </div>
                             {!isAnchorRecommendation && poi.similarity > 0 ? (
                               <span

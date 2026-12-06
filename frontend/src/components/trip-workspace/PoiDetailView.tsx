@@ -481,6 +481,7 @@ export function PoiDetailView({
   const isTransit = useMemo(() => isTransitPoi(poi || fallbackPoi), [poi, fallbackPoi]);
   const isHotel = useMemo(() => isHotelPoi(poi || fallbackPoi), [poi, fallbackPoi]);
   const isAirport = useMemo(() => isAirportPoi(poi || fallbackPoi), [poi, fallbackPoi]);
+  const isGooglePlace = effectivePoiId.startsWith('google-');
   const transitStationLabel = useMemo(() => getTransitStationLabel(poi || fallbackPoi, t), [poi, fallbackPoi, t]);
   const [stationDetail, setStationDetail] = useState<StationDetailData | null>(null);
 
@@ -591,34 +592,36 @@ export function PoiDetailView({
       };
 
       let savedPoi: PoiDetail | null = null;
-      const baseUrl = getApiBaseUrl();
-      try {
-        const res = await fetch(`${baseUrl}/pois/${encodeURIComponent(poi.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: updatedPoiData.name,
-            category: updatedPoiData.category,
-            duration_mins: updatedPoiData.duration_mins,
-            cost_eur: updatedPoiData.cost_eur,
-            description: updatedPoiData.description,
-            website: updatedPoiData.website,
-            phone: editPhone.trim(),
-            lat: updatedPoiData.lat,
-            lng: updatedPoiData.lng,
-            photo_url: trimmedPhoto || '',
-            photos: updatedPhotos.map((p) => ({
-              url: p.url,
-              thumbnail_url: p.thumbnail_url || p.url,
-              caption: p.caption,
-            })),
-          }),
-        });
-        if (res.ok) {
-          savedPoi = await res.json();
+      if (!isGooglePlace) {
+        const baseUrl = getApiBaseUrl();
+        try {
+          const res = await fetch(`${baseUrl}/pois/${encodeURIComponent(poi.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: updatedPoiData.name,
+              category: updatedPoiData.category,
+              duration_mins: updatedPoiData.duration_mins,
+              cost_eur: updatedPoiData.cost_eur,
+              description: updatedPoiData.description,
+              website: updatedPoiData.website,
+              phone: editPhone.trim(),
+              lat: updatedPoiData.lat,
+              lng: updatedPoiData.lng,
+              photo_url: trimmedPhoto || '',
+              photos: updatedPhotos.map((p) => ({
+                url: p.url,
+                thumbnail_url: p.thumbnail_url || p.url,
+                caption: p.caption,
+              })),
+            }),
+          });
+          if (res.ok) {
+            savedPoi = await res.json();
+          }
+        } catch (e) {
+          console.warn('Backend update failed, maintaining local state:', e);
         }
-      } catch (e) {
-        console.warn('Backend update failed, maintaining local state:', e);
       }
 
       const finalPoiData: PoiDetail = {
@@ -640,7 +643,7 @@ export function PoiDetailView({
     } finally {
       setIsSavingEdit(false);
     }
-  }, [poi, editName, editCategory, editDuration, editCost, editDescription, editWebsite, editPhone, editPhotoUrl, onUpdatePoi, t]);
+  }, [poi, editName, editCategory, editDuration, editCost, editDescription, editWebsite, editPhone, editPhotoUrl, onUpdatePoi, isGooglePlace, t]);
 
   const isCustomPoi = Boolean(
     poi?.id?.startsWith('custom-') ||
@@ -696,6 +699,16 @@ export function PoiDetailView({
     : typeof selectedDay === 'number'
     ? selectedDay
     : selectedPreviewDay;
+  const googleAddInFlightRef = useRef(false);
+
+  const handleAddGooglePlaceToDay = () => {
+    if (!poi || !onAddToDay || isScheduledInRoute || googleAddInFlightRef.current) return;
+    googleAddInFlightRef.current = true;
+    onAddToDay(effectiveDayNumber, poi);
+    setTimeout(() => {
+      googleAddInFlightRef.current = false;
+    }, 1200);
+  };
 
   const isGtfsStation = useMemo(() => {
     const id = poiId || poi?.id || fallbackPoi?.id || '';
@@ -1401,6 +1414,12 @@ export function PoiDetailView({
       const effectiveId = poiId || fallbackPoi?.id || fallbackPoi?.name || '';
       const effectiveCity = fallbackPoi?.city || city || '';
 
+      // Google Maps results are temporary search records, never catalog lookups.
+      if (effectiveId.startsWith('google-')) {
+        setLoading(false);
+        return;
+      }
+
       // GTFS station fetch:
       if (effectiveId.startsWith('gtfs:') && effectiveCity) {
         const parts = effectiveId.split(':');
@@ -1773,7 +1792,7 @@ export function PoiDetailView({
     [effectiveCostCurrency, currencySymbol],
   );
 
-  const showPricingRow = !isTransit && (
+  const showPricingRow = !isTransit && !isGooglePlace && (
     isEditing ||
     tasteMatchPct !== null ||
     (!isHotel && !isAirport) ||
@@ -2650,6 +2669,25 @@ export function PoiDetailView({
                       {poi.name}
                     </h2>
                   )}
+                  {!isEditing && isGooglePlace && (
+                    <span
+                      data-testid="poi-source-badge"
+                      style={{
+                        fontSize: '9.5px',
+                        fontFamily: 'var(--font-code, monospace)',
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        color: 'var(--color-accent-primary)',
+                        background: 'rgba(15, 76, 92, 0.08)',
+                        border: '1px solid rgba(15, 76, 92, 0.18)',
+                        borderRadius: '999px',
+                        padding: '2px 7px',
+                      }}
+                    >
+                      {t('poi_detail.google_source')}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={isEditing ? () => setIsEditing(false) : startEditing}
@@ -2894,6 +2932,63 @@ export function PoiDetailView({
                   </div>
                 )}
               </div>
+
+              {isGooglePlace && !isScheduledInRoute && !isEditing && onAddToDay && poi && (
+                <div
+                  data-testid="google-add-to-itinerary"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'stretch',
+                    gap: '8px',
+                  }}
+                >
+                  {selectedDay === 'all' && (availableDays || [1, 2, 3]).length > 1 && (
+                    <select
+                      data-testid="google-add-day-select"
+                      aria-label={t('trips.day_label', { number: effectiveDayNumber })}
+                      value={effectiveDayNumber}
+                      onChange={(e) => setSelectedPreviewDay(Number(e.target.value))}
+                      style={{
+                        minWidth: '88px',
+                        padding: '0 10px',
+                        borderRadius: '10px',
+                        border: '1px solid var(--color-border)',
+                        background: 'var(--color-surface-raised)',
+                        color: 'var(--color-text-primary)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono, monospace)',
+                      }}
+                    >
+                      {(availableDays || [1, 2, 3]).map((day) => (
+                        <option key={day} value={day}>
+                          {t('trips.day_label', { number: day })}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="google-add-to-itinerary-btn"
+                    onClick={handleAddGooglePlaceToDay}
+                    style={{
+                      flex: 1,
+                      minHeight: '42px',
+                      padding: '10px 16px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: 'var(--color-accent-primary)',
+                      color: '#FFFFFF',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(15, 76, 92, 0.22)',
+                    }}
+                  >
+                    {t('trip_agent.add_to_itinerary')}
+                  </button>
+                </div>
+              )}
 
               {/* Feature Chips Row */}
               {!isTransit && (
@@ -3808,6 +3903,62 @@ export function PoiDetailView({
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Google Maps hours are shown as retrieved, never merged into OSM fields. */}
+              {isGooglePlace && (poi.hours?.length || poi.hours_summary) && (
+                <div
+                  data-testid="google-place-hours"
+                  style={{
+                    background: 'var(--color-surface-raised)',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-code, monospace)',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      {poi.hours_summary || t('poi_detail.hours_not_listed')}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '9.5px',
+                        fontFamily: 'var(--font-code, monospace)',
+                        color: 'var(--color-text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      {t('poi_detail.google_hours_title')}
+                    </span>
+                  </div>
+                  {poi.hours && poi.hours.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      {poi.hours.map((line) => (
+                        <span
+                          key={line}
+                          style={{
+                            fontSize: '10.5px',
+                            fontFamily: 'var(--font-code, monospace)',
+                            color: 'var(--color-text-muted)',
+                          }}
+                        >
+                          {line}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
