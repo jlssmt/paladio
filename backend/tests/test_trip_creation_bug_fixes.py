@@ -17,6 +17,7 @@ from app.schemas.itinerary import (
 )
 from app.services.airport_service import get_airport_service
 from app.services.travel_document_scanner import (
+    classify_text_document,
     extract_dates_from_text,
     parse_iata_bcbp,
 )
@@ -253,3 +254,25 @@ def test_build_trip_frame_preserves_arrival_buffer_on_same_day_and_early_breakfa
     assert len(frame.days) == 1
     # Arrival at 08:00 + 120m buffer = 600 mins must NOT be pulled backward to 08:00 breakfast or departure
     assert frame.days[0].start_time_mins >= 600
+
+
+def test_extract_dates_ignores_year_and_time_fragments_after_month_name():
+    assert extract_dates_from_text(
+        "Date Boarding Departs\n21 Dec 2026 12.35 13:05", trip_start_year=2026
+    ) == ["2026-12-21"]
+    assert extract_dates_from_text("21 Dec 12:35", trip_start_year=2026) == [
+        "2026-12-21"
+    ]
+    assert extract_dates_from_text("Departs Dec 21, 2026", trip_start_year=2026) == [
+        "2026-12-21"
+    ]
+    assert extract_dates_from_text(
+        "21 Dec 2026 - 25 Dec 2026", trip_start_year=2026
+    ) == ["2026-12-21", "2026-12-25"]
+
+    draft = classify_text_document(
+        "Lynsey-Anne Duncan-Williams\nRYANAIR FR112\nDUB —— MAD\n"
+        "Date Boarding Departs\n21 Dec 2026 12.35 13:05"
+    )
+    assert draft.metadata["departure_date"] == "2026-12-21"
+    assert draft.metadata["return_date"] is None

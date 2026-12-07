@@ -545,6 +545,49 @@ def normalize_date_str(val: str | None, trip_start_year: int = 2026) -> str | No
     return None
 
 
+_MONTH_MAP = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+_MONTH_NAMES_PAT = (
+    r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+
+
+def _append_month_date(
+    found_dates: list[str],
+    mon_str: str,
+    day_str: str,
+    year_str: str | None,
+    trip_start_year: int,
+) -> None:
+    """Parse a month-name date match and append its ISO string if valid and unseen."""
+    month = _MONTH_MAP.get(mon_str[:3].lower())
+    if month is None:
+        return
+    yr = int(year_str) if year_str else trip_start_year
+    try:
+        parsed_d = date(yr, month, int(day_str))
+        if not year_str and (date.today() - parsed_d).days > 180:
+            parsed_d = date(yr + 1, month, int(day_str))
+        iso = parsed_d.isoformat()
+        if iso not in found_dates:
+            found_dates.append(iso)
+    except ValueError:
+        pass
+
+
 def extract_dates_from_text(text: str, trip_start_year: int = 2026) -> list[str]:
     found_dates: list[str] = []
     date_matches = re.findall(
@@ -555,56 +598,31 @@ def extract_dates_from_text(text: str, trip_start_year: int = 2026) -> list[str]
         if norm and norm not in found_dates:
             found_dates.append(norm)
 
-    month_map = {
-        "jan": 1,
-        "feb": 2,
-        "mar": 3,
-        "apr": 4,
-        "may": 5,
-        "jun": 6,
-        "jul": 7,
-        "aug": 8,
-        "sep": 9,
-        "oct": 10,
-        "nov": 11,
-        "dec": 12,
-    }
-    month_names_pat = r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
     month_regex = (
-        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+{month_names_pat}\b(?:,?\s+(\d{{4}}))?"
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH_NAMES_PAT}\b(?:,?\s+(\d{{4}})\b)?"
     )
+    consumed_month_spans: list[tuple[int, int]] = []
     for m in re.finditer(month_regex, text, re.IGNORECASE):
-        day = int(m.group(1))
-        mon_str = m.group(2)[:3].lower()
-        yr = int(m.group(3)) if m.group(3) else trip_start_year
-        if mon_str in month_map:
-            try:
-                parsed_d = date(yr, month_map[mon_str], day)
-                if not m.group(3) and (date.today() - parsed_d).days > 180:
-                    parsed_d = date(yr + 1, month_map[mon_str], day)
-                iso = parsed_d.isoformat()
-                if iso not in found_dates:
-                    found_dates.append(iso)
-            except Exception:
-                pass
+        consumed_month_spans.append(m.span(2))
+        _append_month_date(
+            found_dates, m.group(2), m.group(1), m.group(3), trip_start_year
+        )
 
+    # Require a word boundary and non-time separator after the day so 4-digit
+    # years ("21 Dec 2026") or clock times ("21 Dec 12:35") never match as a day.
     month_first_regex = (
-        rf"\b{month_names_pat}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?"
+        rf"\b{_MONTH_NAMES_PAT}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b"
+        r"(?![:.]\d)(?:,?\s+(\d{4})\b)?"
     )
     for m in re.finditer(month_first_regex, text, re.IGNORECASE):
-        mon_str = m.group(1)[:3].lower()
-        day = int(m.group(2))
-        yr = int(m.group(3)) if m.group(3) else trip_start_year
-        if mon_str in month_map:
-            try:
-                parsed_d = date(yr, month_map[mon_str], day)
-                if not m.group(3) and (date.today() - parsed_d).days > 180:
-                    parsed_d = date(yr + 1, month_map[mon_str], day)
-                iso = parsed_d.isoformat()
-                if iso not in found_dates:
-                    found_dates.append(iso)
-            except Exception:
-                pass
+        if any(
+            start <= m.start(1) and m.end(1) <= end
+            for start, end in consumed_month_spans
+        ):
+            continue
+        _append_month_date(
+            found_dates, m.group(1), m.group(2), m.group(3), trip_start_year
+        )
     return found_dates
 
 
