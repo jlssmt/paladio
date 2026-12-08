@@ -66,15 +66,37 @@ const SAFE_IMAGE_MIME_TYPES: Record<string, string> = {
   avif: 'image/avif',
 };
 
+/**
+ * Encode characters outside the safe URI set while preserving existing valid
+ * `%XX` percent-escapes (such as `%2C` or `%25`) so they are not double-encoded.
+ */
+const encodePreservingPercentEscapes = (candidate: string): string =>
+  candidate
+    .replace(/[<>"'`\\]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(
+      /(%[0-9A-Fa-f]{2})|(%)|([^%]+)/g,
+      (
+        _,
+        pct: string | undefined,
+        strayPct: string | undefined,
+        literal: string | undefined,
+      ) => {
+        if (pct) return pct;
+        if (strayPct) return '%25';
+        return encodeURI(literal ?? '');
+      },
+    );
+
 export const sanitizeHttpImageUrl = (raw: string | null | undefined): string => {
   if (!raw || typeof raw !== 'string') return '';
   const trimmed = raw.trim();
-  if (!trimmed) return '';
+  if (!trimmed || trimmed.startsWith('//')) return '';
   try {
     const parsed = new URL(trimmed, 'https://paladio.invalid');
     let candidate = '';
     if (trimmed.startsWith('/')) {
       candidate = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      if (candidate.startsWith('//')) return '';
     } else if (
       parsed.protocol === 'http:' ||
       parsed.protocol === 'https:' ||
@@ -84,15 +106,7 @@ export const sanitizeHttpImageUrl = (raw: string | null | undefined): string => 
     } else {
       return '';
     }
-    const sanitizedChars = candidate.replace(
-      /[<>"'`\\]/g,
-      (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
-    try {
-      return encodeURI(decodeURI(sanitizedChars));
-    } catch {
-      return encodeURI(sanitizedChars);
-    }
+    return encodePreservingPercentEscapes(candidate);
   } catch {
     return '';
   }

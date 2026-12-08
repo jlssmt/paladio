@@ -693,7 +693,7 @@ export function UsersSection({
                   >
                     {safePreviewAvatarUrl ? (
                       <img
-                        src={encodeURI(safePreviewAvatarUrl)}
+                        src={safePreviewAvatarUrl}
                         alt={editUsername || t('config.avatar_alt')}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />

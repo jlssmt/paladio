@@ -26,6 +26,7 @@ import {
   fetchLlmConfigApi,
   EngineConfigData,
   VaultConfigData,
+  sanitizeImageUrl,
 } from '@/utils/api';
 import { useThemeStore } from '@/stores/themeStore';
 import { useTypographyStore } from '@/stores/typographyStore';
@@ -51,19 +52,9 @@ import styles from './config.module.css';
 function getSafeAvatarUrl(url: unknown): string | null {
   if (typeof url !== 'string' || !url) return null;
   const trimmed = url.trim();
-  if (!trimmed) return null;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed, 'https://paladio.internal');
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return encodeURI(parsed.href);
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  if (!trimmed || trimmed.startsWith('blob:')) return null;
+  const sanitized = sanitizeImageUrl(trimmed);
+  return sanitized || null;
 }
 
 const NON_ADMIN_TABS = new Set<SettingsTabId>([
