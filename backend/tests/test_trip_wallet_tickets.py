@@ -572,6 +572,36 @@ def test_rules_scan_extracts_explicit_hotel_wifi_without_booking_header():
     assert unrelated.ticket_type != "hotel"
     assert "wifi_password" not in unrelated.metadata
 
+    phrased = classify_text_document(
+        "Password for the Wi-Fi: TEST_ONLY_PHRASED_VALUE\n"
+        "Hotel WLAN Netzwerk: Synthetic Guest WLAN"
+    )
+    assert phrased.ticket_type == "hotel"
+    assert phrased.metadata["wifi_password"] == "TEST_ONLY_PHRASED_VALUE"
+    assert phrased.metadata["wifi_ssid"] == "Synthetic Guest WLAN"
+
+
+def test_wifi_label_regexes_resist_polynomial_redos():
+    import time
+
+    from app.services.travel_document_scanner import (
+        WIFI_PASSWORD_LABEL,
+        WIFI_SSID_LABEL,
+    )
+
+    adversarial_inputs = [
+        "\t" * 20000 + "x",
+        "\n\t" * 5000 + "x",
+        "password for" + "\t" * 20000 + "x",
+        "password for the" + "\t" * 20000 + "x",
+        "wifi" + "\t" * 20000 + "x",
+    ]
+    start = time.perf_counter()
+    for sample in adversarial_inputs:
+        assert WIFI_SSID_LABEL.search(sample) is None
+        assert WIFI_PASSWORD_LABEL.search(sample) is None
+    assert time.perf_counter() - start < 0.5
+
 
 @pytest.mark.asyncio
 async def test_scan_update_applies_selected_overwrites_and_protects_linked_prices(

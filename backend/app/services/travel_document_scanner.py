@@ -42,10 +42,10 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_PDF_PAGES = 20
 DEFAULT_OCR_LANGUAGES = "eng+spa"
 WIFI_SSID_LABEL = re.compile(
-    r"(?im)^\s*(?:(?:hotel[\s-]+)?(?:wi[\s-]?fi|wlan)(?:[\s-]*(?:network(?:\s+name)?|netzwerk(?:name)?|ssid|name))?|ssid|hotel[\s-]+network(?:\s+name)?)\s*[:=]\s*([^\r\n]+)"
+    r"(?im)^[ \t]*(?:(?:hotel[ \t-]+)?(?:wi[ \t-]?fi|wlan)(?:[ \t-]*(?:network(?:[ \t]+name)?|netzwerk(?:name)?|ssid|name))?|ssid|hotel[ \t-]+network(?:[ \t]+name)?)[ \t]*[:=][ \t]*([^\r\n]+)"
 )
 WIFI_PASSWORD_LABEL = re.compile(
-    r"(?im)^\s*(?:(?:hotel[\s-]+)?(?:wi[\s-]?fi|wlan)(?:[\s-]+(?:network|netzwerk))?[\s-]*(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)|(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)(?:\s+(?:for|of)\s+(?:the\s+)?)?[\s-]*(?:wi[\s-]?fi|wlan))\s*[:=]\s*([^\r\n]+)"
+    r"(?im)^[ \t]*(?:(?:hotel[ \t-]+)?(?:wi[ \t-]?fi|wlan)(?:[ \t-]+(?:network|netzwerk))?[ \t-]*(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)|(?:password|passwort|pwd|passcode|key|schlüssel|schluessel)(?:-[ \t-]*|[ \t]+(?:(?:for|of)(?:[ \t]+the)?[ \t-]+|-[ \t-]*)?)?(?:wi[ \t-]?fi|wlan))[ \t]*[:=][ \t]*([^\r\n]+)"
 )
 
 
