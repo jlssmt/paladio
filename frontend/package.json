@@ -39,7 +39,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "zod": "^4.6.7",
     "minimatch": "^11.0.4"
   }
